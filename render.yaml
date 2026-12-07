@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: focusflow-ai-clone
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_LOGIN
+        value: "true"

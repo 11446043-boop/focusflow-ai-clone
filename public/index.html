@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FocusFlow AI 自研版</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f172a;color:#e2e8f0}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#1e293b}
+main{max-width:1100px;margin:0 auto;padding:20px}.hide{display:none}
+.cards{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-top:40px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:24px 32px;cursor:pointer;text-align:center;min-width:180px}
+.card:hover{border-color:#38bdf8}.card b{display:block;font-size:18px;margin-top:8px}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.box{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:14px}
+input,textarea,select,button{width:100%;padding:10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:15px;margin-top:6px}
+button{background:#0ea5e9;border:0;cursor:pointer;font-weight:600}button:hover{background:#38bdf8}
+.row{display:flex;gap:8px}.row>*{flex:1}.row button{flex:0 0 90px}
+#player{width:100%;aspect-ratio:16/9;background:#000;border-radius:10px}
+.hit{padding:10px;border-radius:8px;background:#0f172a;margin-top:8px;cursor:pointer;border:1px solid transparent}
+.hit:hover{border-color:#38bdf8}.t{color:#38bdf8;font-weight:700}.sm{color:#94a3b8;font-size:13px}
+#answer{white-space:pre-wrap;line-height:1.6}
+</style></head><body>
+<header><b>🎯 FocusFlow AI 自研版</b><span id="who"></span></header>
+<main>
+<section id="login"><h2 style="text-align:center">选择角色直接进入（Demo）</h2><div class="cards" id="cards"></div><p class="sm" style="text-align:center" id="loginMsg"></p></section>
+<section id="app" class="hide">
+ <div class="box" id="adminBox"><b>新增影片（老师／管理员）</b>
+  <input id="ytUrl" placeholder="贴上 YouTube 连结">
+  <textarea id="manual" rows="3" placeholder="（选填）抓不到字幕时，每行贴：mm:ss 字幕内容"></textarea>
+  <button id="addBtn">加入影片并建立索引</button><div class="sm" id="addMsg"></div></div>
+ <div class="box"><select id="vsel"></select></div>
+ <div class="grid"><div><div class="box"><div id="player"></div></div></div>
+  <div>
+   <div class="box"><b>🔍 语意搜寻</b><div class="row"><input id="q" placeholder="例如：什么是过拟合"><button id="sBtn">搜寻</button></div><div id="sres"></div></div>
+   <div class="box"><b>💬 对影片提问</b><div class="row"><input id="ask" placeholder="用自然语言提问"><button id="aBtn">提问</button></div><div id="answer"></div><div id="ares"></div></div>
+  </div></div>
+</section></main>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $=s=>document.querySelector(s);
+let token=localStorage.ff_token,user=JSON.parse(localStorage.ff_user||"null"),player,ytReady=false,curId=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=s=>{s=Math.floor(s);const p=n=>String(n).padStart(2,"0"),h=Math.floor(s/3600);return(h?h+":":"")+p(Math.floor(s%3600/60))+":"+p(s%60)};
+async function api(p,o={}){const r=await fetch("/api"+p,{...o,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}});const d=await r.json().catch(()=>({}));if(r.status===401&&token){logout();}if(!r.ok)throw new Error(d.error||r.statusText);return d}
+function logout(){localStorage.clear();token=null;user=null;location.reload()}
+window.onYouTubeIframeAPIReady=()=>{ytReady=true;if(curId)loadPlayer(curId)};
+function loadPlayer(id){if(!ytReady){return}if(player&&player.loadVideoById){player.cueVideoById(id)}else{player=new YT.Player("player",{videoId:id,width:"100%",height:"100%"})}}
+function seek(t){if(player&&player.seekTo){player.seekTo(t,true);player.playVideo()}}
+function hits(list){return list.map(r=>`<div class="hit" onclick="seek(${r.start})"><span class="t">▶ ${fmt(r.start)}–${fmt(r.end)}</span> <span class="sm">相关度 ${r.score}</span><div>${esc(r.text)}</div></div>`).join("")||'<div class="sm">没有结果</div>'}
+async function showApp(){$("#login").classList.add("hide");$("#app").classList.remove("hide");
+ $("#who").innerHTML=`${esc(user.name)}（${user.role}） <a href="#" onclick="logout()" style="color:#38bdf8">登出</a>`;
+ if(user.role==="student")$("#adminBox").classList.add("hide");await loadList()}
+async function loadList(sel){const list=await api("/videos");const s=$("#vsel");
+ s.innerHTML=list.length?list.map(v=>`<option value="${v.id}">${esc(v.title)}（${v.segments} 段）</option>`).join(""):'<option value="">尚无影片，请老师先新增</option>';
+ if(sel)s.value=sel;pick()}
+function pick(){curId=$("#vsel").value||null;$("#sres").innerHTML=$("#ares").innerHTML=$("#answer").textContent="";if(curId)loadPlayer(curId)}
+$("#vsel").onchange=pick;
+$("#addBtn").onclick=async()=>{$("#addMsg").textContent="处理中，请稍候…";try{const d=await api("/videos",{method:"POST",body:JSON.stringify({url:$("#ytUrl").value,transcript:$("#manual").value})});
+ $("#addMsg").textContent=`完成：${d.segments} 段，${d.semantic?"已建立语意索引":"仅关键字搜寻（未设定 API key）"}`;await loadList(d.id)}catch(e){$("#addMsg").textContent=e.message}};
+$("#sBtn").onclick=async()=>{if(!curId)return;try{$("#sres").innerHTML=hits((await api(`/videos/${curId}/search?q=`+encodeURIComponent($("#q").value))).results)}catch(e){$("#sres").textContent=e.message}};
+$("#aBtn").onclick=async()=>{if(!curId)return;$("#answer").textContent="思考中…";$("#ares").innerHTML="";try{const d=await api(`/videos/${curId}/ask`,{method:"POST",body:JSON.stringify({question:$("#ask").value})});$("#answer").textContent=d.answer;$("#ares").innerHTML="<div class='sm' style='margin-top:8px'>引用片段（点击回放）</div>"+hits(d.sources)}catch(e){$("#answer").textContent=e.message}};
+(async()=>{if(token&&user)return showApp();
+ const d=await fetch("/api/demo-users").then(r=>r.json());
+ if(!d.enabled){$("#loginMsg").textContent="Demo 登入未开启";return}
+ $("#cards").innerHTML=Object.entries(d.users).map(([k,u])=>`<div class="card" data-r="${k}"><div style="font-size:40px">${k==="admin"?"🛡️":k==="teacher"?"👩‍🏫":"🎓"}</div><b>${esc(u.name)}</b><span class="sm">${u.role}</span></div>`).join("");
+ document.querySelectorAll(".card").forEach(c=>c.onclick=async()=>{const r=await fetch("/api/demo-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:c.dataset.r})}).then(r=>r.json());
+  token=r.token;user=r.user;localStorage.ff_token=token;localStorage.ff_user=JSON.stringify(user);showApp()})})();
+</script></body></html>
