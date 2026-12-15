@@ -1,0 +1,16 @@
+digraph ER {
+graph [rankdir=LR,bgcolor="#f5f7ff",pad=.35,nodesep=.16,ranksep=.58]
+node [shape=box,style="rounded,filled",fontname="Noto Sans CJK TC",fillcolor="white",color="#b9b9e8",fontcolor="#172550"]
+edge [color="#746be3",arrowsize=.65,fontsize=10,label=" 1:N "]
+ff_users [fillcolor="#162452",fontcolor=white]
+ff_courses [fillcolor="#4639b7",fontcolor=white]
+ff_videos [fillcolor="#127272",fontcolor=white]
+ff_users->{ff_sessions ff_audit ff_course_teachers ff_enrollments ff_scripts ff_shorts ff_subtitle_history ff_course_log}
+ff_users->{ff_resets ff_line}[label=" 1:0..1 "]
+ff_courses->{ff_course_invites ff_course_covers ff_course_teachers}[label=" 1:0..1 "]
+ff_courses->{ff_line ff_enrollments ff_chapters ff_course_videos ff_questions ff_scripts ff_shorts ff_announcements ff_course_log}
+ff_chapters->ff_course_videos
+ff_videos->{ff_segments ff_course_videos ff_subtitle_history}
+ff_videos->ff_media[label=" 1:0..1 "]
+ff_events;ff_migrations
+}

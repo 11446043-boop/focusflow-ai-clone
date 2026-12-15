@@ -1,3 +1,5 @@
+> **v1.0.0 操作入口**　[安裝、展示、系統架構與驗收](docs/guide.md)。完整功能需 Node.js 24、FFmpeg（含 ffprobe）、PostgreSQL 與 pgvector。隔離版以記憶體資料庫代替外部服務。正式部署須先完成 001 至 010 遷移，舊版 render.yaml 未保證提供 ffprobe，請參閱 Docker 說明。
+
 # FocusFlow AI 智慧學習平台
 
 第五階段 0.5.0 新增品牌首頁、三角色儀表板、影片與助教分區、深淺主題及資料庫封面。請參閱[介面規範、驗收與備份報告](docs/phase-5.md)。

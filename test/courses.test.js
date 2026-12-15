@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 9);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 10);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -354,51 +354,216 @@ test("完整隔離庫快照還原後驗證課程、選課、舊教材與向量",
     await restored.close();
   }
 });
-test('上傳影片、毫秒字幕、範圍播放與隔離',async()=>{
- const input={title:'實習',file:readFileSync('scripts/media/0.webm').toString('base64'),caption:'WEBVTT\n\n00:01.125 --> 00:03.500\n練習'}
- await call('stu','media/'+b,input,403)
- await call('two','media/'+b,{...input,caption:'錯誤'},400)
- const {id}=await call('two','media/'+b,input)
- assert.equal((await db.get(id)).segments[0].start,1.125)
- await call('stu','media/'+id+'?course='+b,undefined,403)
- const r=await fetchLocal(url+'/api/media/'+id+'?course='+b,{headers:{cookie:people.two.cookie,range:'bytes=0-3'}})
- assert.equal(r.status,206)
- assert.equal((await r.arrayBuffer()).byteLength,4)
-})
-test('LINE 未配置時拒絕綁定與偽造事件',async()=>{
- await call('stu','link',{},503)
- const r=await fetchLocal(url+'/line/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"events":[]}'})
- assert.equal(r.status,403)
- const {signed}=await import('../line.js'),{createHmac}=await import('node:crypto')
- const key=randomUUID(),sig=createHmac('sha256',key).update('測試').digest('base64')
- assert.ok(signed('測試',key,sig))
- assert.ok(!signed('變更',key,sig))
-})
-test('問題分享、分群及教師隔離',async()=>{
- const {groups}=await import('../insights.js')
- assert.equal(groups([{question:'請問主鍵是什麼'},{question:'什麼是主鍵'}])[0].count,2)
- const student=(await db.query("SELECT code FROM ff_users JOIN ff_enrollments ON student=id WHERE course=$1 AND status='active'",[a])).rows[0].code
- await call(student,path+'/ask',{question:'主鍵',share:true})
- await call('tea','insights/'+a,{},403)
- assert.equal((await call('two','insights/'+a,{advice:true})).list.length,1)
-})
-test('腳本授權、模擬分鏡與歷史版本',async()=>{
- const p='scripts/'+b,v={op:'generate',duration:60,title:'練習'}
- await call('stu',p,v,403)
- assert.match((await call('two',p,v)).draft,/模擬/)
- for(const body of ['甲','乙'])await call('two',p,{...v,op:'save',body})
- assert.deepEqual((await call('two',p,{op:'list'})).map(v=>v.body),['乙','甲'])
-})
-test('直式短片審核、退回、上下架、禁止越權',async()=>{
- const data={title:'短片',theme:'wave',file:readFileSync('scripts/media/portrait.webm').toString('base64')}
- const p='publish/'+b
- await call('two',p,{...data,file:readFileSync('scripts/media/0.webm').toString('base64')},400)
- const {id}=await call('two',p,data)
- const root='shorts/'+b,route=root+'/'+id
- await call('tea',route,{status:'approved'},403)
- await call('two',route,{status:'live'},409)
- await call('two',route,{status:'returned',reason:'調整字幕'})
- const clip=(await call('two',p,data)).id
- for(const status of ['approved','live','offline'])await call('two',root+'/'+clip,{status})
- assert.equal((await call('two',root))[0].status,'offline')
-})
+test("上傳影片、毫秒字幕、範圍播放與隔離", async () => {
+  const input = {
+    title: "實習",
+    file: readFileSync("scripts/media/0.webm").toString("base64"),
+    caption: "WEBVTT\n\n00:01.125 --> 00:03.500\n練習",
+  };
+  await call("stu", "media/" + b, input, 403);
+  await call("two", "media/" + b, { ...input, caption: "錯誤" }, 400);
+  const { id } = await call("two", "media/" + b, input);
+  assert.equal((await db.get(id)).segments[0].start, 1.125);
+  await call("stu", "media/" + id + "?course=" + b, undefined, 403);
+  const r = await fetchLocal(url + "/api/media/" + id + "?course=" + b, {
+    headers: { cookie: people.two.cookie, range: "bytes=0-3" },
+  });
+  assert.equal(r.status, 206);
+  assert.equal((await r.arrayBuffer()).byteLength, 4);
+});
+test("LINE 未配置時拒絕綁定與偽造事件", async () => {
+  await call("stu", "link", {}, 503);
+  const r = await fetchLocal(url + "/line/webhook", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: '{"events":[]}',
+  });
+  assert.equal(r.status, 403);
+  const { signed } = await import("../line.js"),
+    { createHmac } = await import("node:crypto");
+  const key = randomUUID(),
+    sig = createHmac("sha256", key).update("測試").digest("base64");
+  assert.ok(signed("測試", key, sig));
+  assert.ok(!signed("變更", key, sig));
+});
+test("問題分享、分群及教師隔離", async () => {
+  const { groups } = await import("../insights.js");
+  assert.equal(
+    groups([{ question: "請問主鍵是什麼" }, { question: "什麼是主鍵" }])[0]
+      .count,
+    2,
+  );
+  const student = (
+    await db.query(
+      "SELECT code FROM ff_users JOIN ff_enrollments ON student=id WHERE course=$1 AND status='active'",
+      [a],
+    )
+  ).rows[0].code;
+  await call(student, path + "/ask", { question: "主鍵", share: true });
+  await call("tea", "insights/" + a, {}, 403);
+  assert.equal(
+    (await call("two", "insights/" + a, { advice: true })).list.length,
+    1,
+  );
+});
+test("腳本授權、模擬分鏡與歷史版本", async () => {
+  const p = "scripts/" + b,
+    v = { op: "generate", duration: 60, title: "練習" };
+  await call("stu", p, v, 403);
+  assert.match((await call("two", p, v)).draft, /模擬/);
+  for (const body of ["甲", "乙"])
+    await call("two", p, { ...v, op: "save", body });
+  assert.deepEqual(
+    (await call("two", p, { op: "list" })).map((v) => v.body),
+    ["乙", "甲"],
+  );
+});
+test("直式短片審核、退回、上下架、禁止越權", async () => {
+  const data = {
+    title: "短片",
+    theme: "wave",
+    file: readFileSync("scripts/media/portrait.webm").toString("base64"),
+  };
+  const p = "publish/" + b;
+  await call(
+    "two",
+    p,
+    { ...data, file: readFileSync("scripts/media/0.webm").toString("base64") },
+    400,
+  );
+  const { id } = await call("two", p, data);
+  const root = "shorts/" + b,
+    route = root + "/" + id;
+  await call("tea", route, { status: "approved" }, 403);
+  await call("two", route, { status: "live" }, 409);
+  await call("two", route, { status: "returned", reason: "調整字幕" });
+  const clip = (await call("two", p, data)).id;
+  for (const status of ["approved", "live", "offline"])
+    await call("two", root + "/" + clip, { status });
+  assert.equal((await call("two", root))[0].status, "offline");
+});
+test("LINE 隔離端對端、一次性代碼、選課、引用與解除", async () => {
+  const { createHmac } = await import("node:crypto");
+  const key = randomUUID();
+  process.env.LINE_SECRET = key;
+  process.env.LINE_TOKEN = randomUUID();
+  process.env.APP_URL = "https://example.invalid";
+  const student = (
+    await db.query(
+      "SELECT id,role FROM ff_users JOIN ff_enrollments ON student=id WHERE course=$1 AND status='active'",
+      [a],
+    )
+  ).rows[0];
+  const code = (await db.query("SELECT code FROM ff_courses WHERE id=$1", [a]))
+    .rows[0].code;
+  const responses = [],
+    origin = url;
+  const who = (
+    await db.query("SELECT code FROM ff_users WHERE id=$1", [student.id])
+  ).rows[0].code;
+  const f = globalThis.fetch;
+  globalThis.fetch = (u, o) => {
+    if (!u.startsWith("https://api.line.me/")) return f(u, o);
+    responses.push(JSON.parse(o.body).messages[0]);
+    return Response.json({});
+  };
+  try {
+    const send = async (path, data) => {
+      const body = JSON.stringify(data);
+      const r = await fetchLocal(origin + path, {
+        method: "POST",
+        headers: {
+          cookie: people[who].cookie,
+          "X-FocusFlow": "1",
+          "Content-Type": "application/json",
+          "x-line-signature": createHmac("sha256", key)
+            .update(body)
+            .digest("base64"),
+        },
+        body,
+      });
+      assert.equal(r.status, 200);
+      return r.json();
+    };
+    const userId = randomUUID();
+    async function event(text) {
+      await send("/line/webhook", {
+        events: [
+          {
+            source: { type: "user", userId },
+            message: { type: "text", text },
+            webhookEventId: randomUUID(),
+            replyToken: randomUUID(),
+          },
+        ],
+      });
+      return responses.at(-1);
+    }
+    const pin = (await send("/api/link", {})).message.split("：").at(-1);
+    assert.match((await event(pin)).text, /綁定成功/);
+    assert.match((await event(pin)).text, /無效/);
+    assert.ok((await event("課程")).text.includes(code));
+    assert.match((await event("選課 " + code)).text, /已選擇/);
+    const result = await event("課程甲");
+    assert.equal(result.type, "flex");
+    assert.ok(JSON.stringify(result).includes("#lesson=" + a));
+    await send("/api/link", { unlink: true });
+    assert.match((await event("問題")).text, /綁定帳號/);
+  } finally {
+    globalThis.fetch = f;
+    for (const k of ["LINE_SECRET", "LINE_TOKEN", "APP_URL"])
+      delete process.env[k];
+  }
+});
+test("完整資料目錄還原及授權查詢延遲", async () => {
+  const snapshot = await engine.dumpDataDir("none");
+  const restore = await PGlite.create({
+    extensions: { vector },
+    loadDataDir: snapshot,
+  });
+  try {
+    for (const t of [
+      "ff_media",
+      "ff_shorts",
+      "ff_scripts",
+      "ff_questions",
+      "ff_line",
+      "ff_events",
+    ]) {
+      const sql = "SELECT count(*)::int AS n FROM " + t;
+      const n = (await db.query(sql)).rows[0].n;
+      assert.ok(n > 0);
+      assert.equal((await restore.query(sql)).rows[0].n, n);
+    }
+  } finally {
+    await restore.close();
+  }
+  const times = [];
+  for (let i = 0; i < 20; i++) {
+    const start = performance.now();
+    await call("two", "courses/" + b);
+    times.push(performance.now() - start);
+  }
+  times.sort((x, y) => x - y);
+  console.log(
+    "本機課程詳情 20 次，中位數與第 95 百分位（毫秒）",
+    times[9].toFixed(2),
+    times[18].toFixed(2),
+  );
+});
+
+test("SRT 重新索引及原稿保存", async () => {
+  const url = "subtitles/" + b + "/" + other,
+    body = { caption: "1\n00:00:05,700 --> 00:00:08,125\n索引" };
+  await call("tea", url, body, 403);
+  await call("two", url, body);
+  assert.equal((await db.get(other)).segments[0].start, 5.7);
+  assert.equal(
+    (
+      await db.query("SELECT payload FROM ff_subtitle_history WHERE video=$1", [
+        other,
+      ])
+    ).rows[0].payload.segments[0].start,
+    45,
+  );
+});

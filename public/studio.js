@@ -41,6 +41,8 @@ const studio = (() => {
     document.body.classList.remove("learning");
   }
   function init(data) {
+    el("shareQuestion").checked = false;
+    el("subtitle").value = "";
     close();
     detail = data;
     el("range").hidden = !data;
@@ -175,12 +177,14 @@ const studio = (() => {
     ]
       .map((q) => `<button data-suggestion>${esc(q)}</button>`)
       .join("");
-    if (v.sample||v.uploaded) {
+    if (v.sample || v.uploaded) {
       local = document.createElement("video");
       local.controls = true;
       local.playsInline = true;
       local.preload = "metadata";
-      local.src = v.uploaded?"/api/media/"+id+"?course="+campus.id:"/api/videos/" + id + "/sample?course=" + campus.id;
+      local.src = v.uploaded
+        ? "/api/media/" + id + "?course=" + campus.id
+        : "/api/videos/" + id + "/sample?course=" + campus.id;
       local.setAttribute("aria-label", v.title);
       el("player").replaceWith(local);
       if (requested !== null) jump(requested);
@@ -247,8 +251,11 @@ const studio = (() => {
     if (asking) el("chat").scrollTop = el("chat").scrollHeight;
     try {
       if (asking) {
-        const r = await post(url + "/ask", { question: value,share:el("shareQuestion").checked });
-el("shareQuestion").checked=false;
+        const r = await post(url + "/ask", {
+          question: value,
+          share: el("shareQuestion").checked,
+        });
+        el("shareQuestion").checked = false;
         if (rev !== generation) return;
         output.innerHTML = `<small>${r.generated ? "Gemini 回答 · 請核對來源" : "教材檢索 · 未產生 AI 回答"}</small><p>${esc(r.answer)}</p>${hits(r.sources, value)}`;
       } else {

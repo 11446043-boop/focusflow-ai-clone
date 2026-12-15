@@ -18,7 +18,9 @@ export async function lab({ mockAI = false, beforeMigrate } = {}) {
   for (const name of [
     "GEMINI_API_KEY",
     "SMTP_URL",
-"LINE_SECRET","LINE_TOKEN","APP_URL",
+    "LINE_SECRET",
+    "LINE_TOKEN",
+    "APP_URL",
     "JWT_SECRET",
     "RENDER",
     "EMBED_MODEL",

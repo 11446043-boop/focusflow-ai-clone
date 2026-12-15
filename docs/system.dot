@@ -1,0 +1,17 @@
+digraph FF {
+graph [rankdir=LR,bgcolor="#f5f7ff",pad=.45,nodesep=.36,ranksep=.5]
+node [shape=box,style="rounded,filled",fontname="Noto Sans CJK TC",fillcolor="#ffffff",color="#b9b9e8",fontcolor="#172550",margin="0.2,0.16"]
+edge [color="#746be3",arrowsize=.7]
+web[label="瀏覽器與 PWA\n學生 · 教師 · 管理員"]
+line[label="LINE 私訊\n簽章及一次性綁定"]
+api[label="Node.js 24 / Express\n工作階段與課程權限",fillcolor="#4639b7",fontcolor=white]
+db[label="PostgreSQL + pgvector\n帳號 · 教材 · 向量 · 審核",fillcolor="#172550",fontcolor=white]
+media[label="影片與短影音\nffprobe · WebM · MP4"]
+ai[label="課程檢索與引用\n語意或關鍵字"]
+g[label="Gemini API\n向量 · 問答 · 分鏡"]
+p[label="快取白名單\n圖示及離線說明"]
+yt[label="YouTube 播放器"]
+stat[label="自願分享提問\n分群與報表"]
+web->api;line->api;web->p;web->yt[style=dashed]
+api->{media ai stat db};media->db;stat->db;ai->db;ai->g[style=dashed];stat->g[style=dashed]
+}

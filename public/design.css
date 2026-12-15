@@ -651,14 +651,84 @@ header details {
     max-width: 68%;
   }
 }
-.extra{margin:16px 0}.extra summary{color:var(--accent);padding:8px 0}.extra video{display:block;width:min(100%,290px);max-height:440px;margin:12px auto;border-radius:14px;background:#111833}.extra article{max-width:420px;margin:20px auto;border-bottom:1px solid var(--border);padding-bottom:18px}.extra progress{width:100%;accent-color:#6556dc}.extra .cover{border-radius:14px;overflow-wrap:anywhere}.extra button{margin-block:6px}
-#install{position:fixed;bottom:82px;right:12px;z-index:2}
-#dock{display:none}
-@media(max-width:760px){
-main{padding-bottom:calc(75px + env(safe-area-inset-bottom))}
-#dock:not(:empty){position:fixed;inset:auto 0 0;display:flex;background:var(--paper);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom);z-index:2}
-#dock button{font-size:12px;flex:1;padding:9px 2px;gap:4px;flex-direction:column}
-#dock .current{color:var(--accent);background:var(--tint)}
-#notice{bottom:90px}
+.extra {
+  margin: 16px 0;
 }
-.extra{z-index:auto}#dock:not(:empty){z-index:3}#shade:not([hidden]){z-index:4}#side{z-index:5}
+.extra summary {
+  color: var(--accent);
+  padding: 8px 0;
+}
+.extra video {
+  display: block;
+  width: min(100%, 290px);
+  max-height: 440px;
+  margin: 12px auto;
+  border-radius: 14px;
+  background: #111833;
+}
+.extra article {
+  max-width: 420px;
+  margin: 20px auto;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+}
+.extra progress {
+  width: 100%;
+  accent-color: #6556dc;
+}
+.extra .cover {
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.extra button {
+  margin-block: 6px;
+}
+#install {
+  position: fixed;
+  bottom: 82px;
+  right: 12px;
+  z-index: 2;
+}
+#dock {
+  display: none;
+}
+@media (max-width: 760px) {
+  main {
+    padding-bottom: calc(75px + env(safe-area-inset-bottom));
+  }
+  #dock:not(:empty) {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    background: var(--paper);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+    z-index: 2;
+  }
+  #dock button {
+    font-size: 12px;
+    flex: 1;
+    padding: 9px 2px;
+    gap: 4px;
+    flex-direction: column;
+  }
+  #dock .current {
+    color: var(--accent);
+    background: var(--tint);
+  }
+  #notice {
+    bottom: 90px;
+  }
+}
+.extra {
+  z-index: auto;
+}
+#dock:not(:empty) {
+  z-index: 3;
+}
+#shade:not([hidden]) {
+  z-index: 4;
+}
+#side {
+  z-index: 5;
+}

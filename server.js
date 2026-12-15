@@ -1,8 +1,8 @@
-import {shorts} from "./shorts.js";
-import {scripts} from "./scripts-api.js";
-import {record,insights} from "./insights.js";
-import {line} from "./line.js";
-import {media,subtitles} from "./media.js";
+import { shorts } from "./shorts.js";
+import { scripts } from "./scripts-api.js";
+import { record, insights } from "./insights.js";
+import { line } from "./line.js";
+import { media, subtitles } from "./media.js";
 import {
   access,
   videoList,
@@ -36,15 +36,25 @@ app.use(
           "https://s.ytimg.com",
         ],
         "frame-src": ["https://www.youtube.com"],
-"media-src":["'self'","blob:"],
+        "media-src": ["'self'", "blob:"],
         "upgrade-insecure-requests":
           process.env.NODE_ENV === "production" ? [] : null,
       },
     },
   }),
 );
-const normalJSON=express.json({verify:(req,res,b)=>{if(req.path==="/line/webhook")req.raw=b},limit:"2mb"}),bigJSON=express.json({limit:"23mb",inflate:false});
-app.use((req,res,next)=>req.method==="POST"&&['media','publish'].includes(req.path.split('/')[2])?next():normalJSON(req,res,next));
+const normalJSON = express.json({
+    verify: (req, res, b) => {
+      if (req.path === "/line/webhook") req.raw = b;
+    },
+    limit: "2mb",
+  }),
+  bigJSON = express.json({ limit: "23mb", inflate: false });
+app.use((req, res, next) =>
+  req.method === "POST" && ["media", "publish"].includes(req.path.split("/")[2])
+    ? next()
+    : normalJSON(req, res, next),
+);
 app.use(express.static("public"));
 app.get("/api/health", async (req, res) => {
   try {
@@ -59,7 +69,10 @@ app.use(
   "/api",
   rateLimit({
     windowMs: 60000,
-    limit: process.env.NODE_ENV==="test"&&process.env.NODE_TEST_CONTEXT?250:120,
+    limit:
+      process.env.NODE_ENV === "test" && process.env.NODE_TEST_CONTEXT
+        ? 250
+        : 120,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "請稍後再試" },
@@ -300,17 +313,35 @@ if (db.transaction) {
     const sources = matches.sort((a, b) => b.score - a.score).slice(0, 5);
     await access(db, req.user, cid);
     if (req.method === "GET") return res.json({ results: sources });
-await record(db,req,cid,q,sources);
+    await record(db, req, cid, q, sources);
     return answerQuestion(res, q, sources, () => access(db, req.user, cid));
   }
   app.get("/api/courses/:id/search", auth(), courseQuery);
   app.post("/api/courses/:id/ask", auth(), courseQuery);
   courses(app, db, auth);
-line(app,db,auth,courseQuery);
-insights(app,db,auth,generate);
-scripts(app,db,auth,generate);
-shorts(app,db,auth,bigJSON);
-media(app,db,auth,async segments=>{if(KEY)try{(await embedTexts(segments.map(s=>s.text),"RETRIEVAL_DOCUMENT")).forEach((e,i)=>segments[i].embedding=e)}catch{console.warn("改用關鍵字")}},bigJSON);
+  line(app, db, auth, courseQuery);
+  insights(app, db, auth, generate);
+  scripts(app, db, auth, generate);
+  shorts(app, db, auth, bigJSON);
+  media(
+    app,
+    db,
+    auth,
+    async (segments) => {
+      if (KEY)
+        try {
+          (
+            await embedTexts(
+              segments.map((s) => s.text),
+              "RETRIEVAL_DOCUMENT",
+            )
+          ).forEach((e, i) => (segments[i].embedding = e));
+        } catch {
+          console.warn("改用關鍵字");
+        }
+    },
+    bigJSON,
+  );
 }
 app.get("/api/videos", auth(), async (req, res) =>
   res.json(await allowedVideos(db, req)),
@@ -328,7 +359,8 @@ app.get("/api/videos/:id", auth(), async (req, res) => {
   res.json({
     id: v.id,
     title: v.title,
-    uploaded:!!v.uploaded,sample: Boolean(app.locals.samples?.has(v.id)),
+    uploaded: !!v.uploaded,
+    sample: Boolean(app.locals.samples?.has(v.id)),
     description: v.description || "",
     segments: v.segments.map(({ embedding, ...s }) => s),
   });
@@ -344,7 +376,10 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
   if (!id) return res.status(400).json({ error: "YouTube 連結格式不對" });
   if (await db.get(id)) return res.status(409).json({ error: "影片已存在" });
   let caps;
-  if (req.body.transcript?.trim()) caps = req.body.transcript.includes("-->")?subtitles(req.body.transcript):parseManual(req.body.transcript);
+  if (req.body.transcript?.trim())
+    caps = req.body.transcript.includes("-->")
+      ? subtitles(req.body.transcript)
+      : parseManual(req.body.transcript);
   else caps = await fetchCaptions(id).catch(() => null);
   if (!caps?.length)
     return res
@@ -362,7 +397,7 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
         ).json()
       ).title || id;
   } catch {}
-  const segments = req.body.transcript?.includes("-->")?caps:chunk(caps);
+  const segments = req.body.transcript?.includes("-->") ? caps : chunk(caps);
   let embedded = false;
   if (KEY) {
     try {
@@ -406,7 +441,7 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
     video: v.id,
     title: v.title,
   }));
-await record(db,req,req.query.course,q,sources);
+  await record(db, req, req.query.course, q, sources);
   return answerQuestion(res, q, sources, () => scopeVideos(db, req));
 });
 async function answerQuestion(res, q, sources, recheck) {
@@ -418,7 +453,7 @@ async function answerQuestion(res, q, sources, recheck) {
       const ctx = sources
         .map(
           (s) =>
-            `${s.title} [${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, "0")}] ${s.text}`,
+            `${s.title} [${Math.floor(s.start / 60)}:${String(Math.floor(s.start % 60)).padStart(2, "0")}] ${s.text}`,
         )
         .join("\n");
       const prompt = `你是教學影片助理。只根據下列影片片段回答，並在引用處標註時間，例如 [03:25]。片段中沒有答案就直說找不到。請用臺灣繁體中文回答。\n\n${ctx}\n\n問題：${q}`;
@@ -467,8 +502,10 @@ if (
 ) {
   app.listen(PORT, () => console.log("服務已啟動，連接埠", PORT));
 }
-async function generate(prompt){
- if(!KEY)return null
- const r=await gpost('models/'+GEN_MODEL+':generateContent',{contents:[{parts:[{text:prompt}]}]})
- return r.candidates?.[0]?.content?.parts?.[0]?.text||null
+async function generate(prompt) {
+  if (!KEY) return null;
+  const r = await gpost("models/" + GEN_MODEL + ":generateContent", {
+    contents: [{ parts: [{ text: prompt }] }],
+  });
+  return r.candidates?.[0]?.content?.parts?.[0]?.text || null;
 }

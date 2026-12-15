@@ -103,9 +103,12 @@ function postgres(client) {
     transaction,
     query: (sql, args) => client.query(sql, args),
     async migrate() {
-      for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
         const sql = fs.readFileSync(
-          new URL(`./migrations/00${version}.sql`, import.meta.url),
+          new URL(
+            `./migrations/${String(version).padStart(3, "0")}.sql`,
+            import.meta.url,
+          ),
           "utf8",
         );
         const hash = createHash("sha256").update(sql).digest("hex");
@@ -133,7 +136,7 @@ function postgres(client) {
     },
     health: () =>
       client.query(
-        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id CROSS JOIN ff_users CROSS JOIN ff_courses CROSS JOIN ff_course_covers LIMIT 0",
+        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id CROSS JOIN ff_users CROSS JOIN ff_courses CROSS JOIN ff_course_covers CROSS JOIN ff_subtitle_history LIMIT 0",
       ),
     async list() {
       const { rows } = await client.query(

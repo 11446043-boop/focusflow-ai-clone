@@ -1,0 +1,7 @@
+**
+!*.js
+!package*.json
+!public/
+!public/**
+!migrations/
+!migrations/**
