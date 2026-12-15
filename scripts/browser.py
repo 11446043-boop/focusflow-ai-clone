@@ -8,7 +8,7 @@ def check(browser, width):
     try:
         url=server.stdout.readline().strip().split()[-1]
         page=browser.new_page(viewport=dict(width=width,height=960 if width>500 else 844))
-        page.set_default_timeout(12000)
+        page.set_default_timeout(20000)
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
         click=page.click
@@ -18,6 +18,9 @@ def check(browser, width):
                 if page.evaluate(expr):return
                 page.wait_for_timeout(100)
             raise AssertionError(expr)
+        def nav(key):
+            if width<=1050:click('[data-go=menu]')
+            click('#side [data-go='+key+']')
         def shot(name):
             page.mouse.move(0,0)
             page.wait_for_timeout(380)
@@ -29,7 +32,7 @@ def check(browser, width):
                 print('版面異常',width,name,issues,flush=True)
                 errors.append(name)
             if width in (1440,390):
-                page.screenshot(path=f'docs/v1/{name}-{width}.png',full_page=True)
+                page.screenshot(path=f'docs/v11/{name}-{width}.png',full_page=True)
         def act(cmd):
             click('[data-course="'+cmd+'"]')
         page.goto(url)
@@ -63,6 +66,9 @@ def check(browser, width):
                 click('[data-go^="op:disable"]')
                 click('#verify [value=no]')
                 wait('#verify',state='hidden')
+                nav('services')
+                wait('.track')
+                shot('services')
                 break
             page.fill('#filter','IM301')
             assert page.locator('article').count()==1
@@ -103,13 +109,20 @@ def check(browser, width):
                 click('#chat .cite')
                 eventually("document.querySelector('video')?.currentTime>=8 && document.querySelector('#videoTitle').textContent.includes('外鍵')")
                 eventually("!document.querySelector('video').paused")
+                page.wait_for_timeout(1450)
                 page.eval_on_selector('video','v=>v.pause()')
+                page.wait_for_timeout(700)
                 click('header [data-theme-toggle]')
                 shot('dark')
                 if width<=1050:
                     click('[data-go=menu]')
                     shot('menu')
                     click('.dismiss')
+                nav('learn')
+                wait('[data-resume]')
+                shot('history')
+                click('[data-resume]')
+                wait('video')
                 click('header summary')
                 click('.pop [data-go=profile]')
                 wait('[data-form=profile]')
@@ -136,12 +149,28 @@ def check(browser, width):
                     click('summary:has-text("直式短影音")')
                     click('text=查看短影音')
                     for op in ['approved','live','offline']:
-                        click('[data-state='+op+']')
+                        page.locator('.extra article').filter(has_text='外鍵快速複習').locator('[data-state='+op+']').click()
                         click('#verify [value=yes]')
                         if op=='live':
-                            wait('[data-state=offline]')
+                            page.locator('.extra article').filter(has_text='外鍵快速複習').locator('[data-state=offline]').wait_for()
                             shot('review')
                     wait('article b:text("下架")')
+                    click('summary:has-text("AI 旁白")')
+                    reel=page.locator('.extra:has(summary:text("AI 旁白"))')
+                    reel.locator('input').fill('主鍵與外鍵')
+                    reel.locator('textarea').fill('主鍵能識別每一筆資料。外鍵建立資料表之間的關聯。')
+                    click('text=製作配音短片')
+                    wait('text=成片已帶入',timeout=45000)
+                    reel.locator('video').evaluate("v=>v.currentTime=1")
+                    page.wait_for_timeout(500)
+                    reel.screenshot(path=f'docs/v11/reel-{width}.png')
+                    click('summary:has-text("上傳教學影片")')
+                    upload=page.locator('.extra:has(summary:text("上傳教學影片"))')
+                    upload.locator('input').nth(0).fill('上傳驗收')
+                    upload.locator('input').nth(1).set_input_files('scripts/media/0.webm')
+                    upload.locator('input').nth(2).set_input_files('docs/sample.srt')
+                    upload.locator('button').click()
+                    wait('text=上傳驗收')
                 act('edit')
                 page.set_input_files('#upload',dict(name='test.png',mimeType='image/png',buffer=page.screenshot(clip=dict(x=0,y=0,width=300,height=180))))
                 wait('#preview img')

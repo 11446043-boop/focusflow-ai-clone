@@ -1,3 +1,5 @@
+import { reels } from "./reel.js";
+import { enabled, showcase } from "./showcase.js";
 import { shorts } from "./shorts.js";
 import { scripts } from "./scripts-api.js";
 import { record, insights } from "./insights.js";
@@ -68,6 +70,9 @@ if (process.env.RENDER === "true") app.set("trust proxy", 1);
 app.use(
   "/api",
   rateLimit({
+    skip: (req) =>
+      /^\/media\/[a-f0-9-]+\/uploads\/[a-f0-9-]+$/.test(req.path) &&
+      req.method === "POST",
     windowMs: 60000,
     limit:
       process.env.NODE_ENV === "test" && process.env.NODE_TEST_CONTEXT
@@ -94,6 +99,7 @@ const DEMO_USERS = {
 };
 app.get("/api/demo-users", (req, res) =>
   res.json({
+    lab: !!app.locals.samples,
     enabled: DEMO_ON,
     formal: !!db.transaction,
     users: DEMO_ON ? DEMO_USERS : {},
@@ -128,6 +134,7 @@ const demoAuth =
 const auth = db.transaction ? accounts(app, db) : demoAuth;
 // ---------- Gemini ----------
 async function gpost(path, body) {
+  if (!(await enabled(db, "ai"))) throw Error("Gemini 已停用");
   const r = await fetch(`${GL}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
@@ -167,11 +174,22 @@ const extractId = (s) =>
     s.match(/^([\w-]{11})$/) ||
     [])[1];
 
-async function fetchCaptions(id) {
-  const raw = await YoutubeTranscript.fetchTranscript(id);
-  const durs = raw.map((r) => r.duration).sort((a, b) => a - b);
-  const ms = (durs[Math.floor(durs.length / 2)] || 0) > 100; // 判斷單位是毫秒還是秒
-  const k = ms ? 1000 : 1;
+async function fetchCaptions(id, lang) {
+  if (lang && !["zh-Hant", "zh-Hans", "en", "ja"].includes(lang))
+    invalid("字幕語言錯誤");
+  let k = 1;
+  const signal = AbortSignal.timeout(18000);
+  const raw = await YoutubeTranscript.fetchTranscript(id, {
+    lang: lang || undefined,
+    fetch: async (url, options) => {
+      const r = await fetch(url, { ...options, signal, redirect: "error" });
+      if (new URL(url).pathname.includes("timedtext")) {
+        const xml = await r.clone().text();
+        if (/<p\s+t="\d+"/.test(xml)) k = 1000;
+      }
+      return r;
+    },
+  });
   return raw.map((r) => ({
     start: r.offset / k,
     dur: r.duration / k,
@@ -313,16 +331,26 @@ if (db.transaction) {
     const sources = matches.sort((a, b) => b.score - a.score).slice(0, 5);
     await access(db, req.user, cid);
     if (req.method === "GET") return res.json({ results: sources });
-    await record(db, req, cid, q, sources);
+    await record(db, req, cid, q, sources, KEY && embedTexts);
     return answerQuestion(res, q, sources, () => access(db, req.user, cid));
   }
   app.get("/api/courses/:id/search", auth(), courseQuery);
   app.post("/api/courses/:id/ask", auth(), courseQuery);
   courses(app, db, auth);
   line(app, db, auth, courseQuery);
+  showcase(app, db, auth, { model: GEN_MODEL, embed: EMBED_MODEL, generate });
   insights(app, db, auth, generate);
   scripts(app, db, auth, generate);
+  reels(app, db, auth, generate);
   shorts(app, db, auth, bigJSON);
+  app.use(
+    "/api/media/:course/uploads",
+    rateLimit({
+      windowMs: 60000,
+      limit: 180,
+      message: { error: "上傳過於頻繁" },
+    }),
+  );
   media(
     app,
     db,
@@ -372,7 +400,15 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
   )
     invalid("影片資料格式錯誤");
   const cid = await scopeVideos(db, req, true);
-  const id = extractId(req.body?.url || "");
+  const input = req.body.url.trim();
+  if (
+    !/^[\w-]{11}$/.test(input) &&
+    !/^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(
+      input,
+    )
+  )
+    invalid("請提供 YouTube 影片網址或代碼");
+  const id = extractId(input);
   if (!id) return res.status(400).json({ error: "YouTube 連結格式不對" });
   if (await db.get(id)) return res.status(409).json({ error: "影片已存在" });
   let caps;
@@ -380,7 +416,7 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
     caps = req.body.transcript.includes("-->")
       ? subtitles(req.body.transcript)
       : parseManual(req.body.transcript);
-  else caps = await fetchCaptions(id).catch(() => null);
+  else caps = await fetchCaptions(id, req.body.language).catch(() => null);
   if (!caps?.length)
     return res
       .status(422)
@@ -397,7 +433,16 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
         ).json()
       ).title || id;
   } catch {}
-  const segments = req.body.transcript?.includes("-->") ? caps : chunk(caps);
+  const segments = !req.body.transcript?.trim()
+    ? caps.map((v, id) => ({
+        id,
+        start: v.start,
+        end: v.start + v.dur,
+        text: v.text,
+      }))
+    : req.body.transcript.includes("-->")
+      ? caps
+      : chunk(caps);
   let embedded = false;
   if (KEY) {
     try {
@@ -441,7 +486,7 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
     video: v.id,
     title: v.title,
   }));
-  await record(db, req, req.query.course, q, sources);
+  await record(db, req, req.query.course, q, sources, KEY && embedTexts);
   return answerQuestion(res, q, sources, () => scopeVideos(db, req));
 });
 async function answerQuestion(res, q, sources, recheck) {
@@ -503,7 +548,7 @@ if (
   app.listen(PORT, () => console.log("服務已啟動，連接埠", PORT));
 }
 async function generate(prompt) {
-  if (!KEY) return null;
+  if (!KEY || !(await enabled(db, "ai"))) return null;
   const r = await gpost("models/" + GEN_MODEL + ":generateContent", {
     contents: [{ parts: [{ text: prompt }] }],
   });

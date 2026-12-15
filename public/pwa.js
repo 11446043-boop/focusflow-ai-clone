@@ -21,7 +21,7 @@ window.addEventListener("online", () => toast("已重新連線"));
 function dock() {
   const ids =
     user.role === "student"
-      ? ["home", "courses", "ai", "profile"]
+      ? ["home", "courses", "learn", "profile"]
       : user.role === "teacher"
         ? ["home", "teach", "roster", "profile"]
         : ["home", "users", "teach", "profile"];

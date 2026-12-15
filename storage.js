@@ -103,7 +103,7 @@ function postgres(client) {
     transaction,
     query: (sql, args) => client.query(sql, args),
     async migrate() {
-      for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
         const sql = fs.readFileSync(
           new URL(
             `./migrations/${String(version).padStart(3, "0")}.sql`,
@@ -136,7 +136,7 @@ function postgres(client) {
     },
     health: () =>
       client.query(
-        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id CROSS JOIN ff_users CROSS JOIN ff_courses CROSS JOIN ff_course_covers CROSS JOIN ff_subtitle_history LIMIT 0",
+        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id CROSS JOIN ff_users CROSS JOIN ff_courses CROSS JOIN ff_course_covers CROSS JOIN ff_subtitle_history CROSS JOIN ff_preferences LIMIT 0",
       ),
     async list() {
       const { rows } = await client.query(
@@ -211,6 +211,7 @@ export function open(env = process.env) {
     }
     const pool = new pg.Pool({
       connectionString: url.href,
+      max: env.NODE_ENV === "test" ? 1 : 10,
       connectionTimeoutMillis: 5000,
       statement_timeout: 15000,
     });

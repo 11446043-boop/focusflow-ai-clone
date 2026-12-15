@@ -14,7 +14,10 @@ const studio = (() => {
       .querySelectorAll(".paneTabs button")
       .forEach((b) => b.setAttribute("aria-pressed", b.dataset.pane === key));
   }
+  let stopTracking = () => {};
   function release() {
+    stopTracking();
+    stopTracking = () => {};
     if (local) {
       local.pause();
       local.removeAttribute("src");
@@ -187,6 +190,11 @@ const studio = (() => {
         : "/api/videos/" + id + "/sample?course=" + campus.id;
       local.setAttribute("aria-label", v.title);
       el("player").replaceWith(local);
+      stopTracking = watchTime(campus.id, id, () => ({
+        time: local.currentTime,
+        duration: local.duration,
+        playing: !local.paused && !local.seeking,
+      }));
       if (requested !== null) jump(requested);
     } else {
       try {
@@ -198,6 +206,12 @@ const studio = (() => {
           height: "100%",
           events: {
             onReady: () => {
+              if (rev === choice)
+                stopTracking = watchTime(campus.id, id, () => ({
+                  time: player.getCurrentTime?.(),
+                  duration: player.getDuration?.(),
+                  playing: player.getPlayerState?.() === 1,
+                }));
               if (rev === choice && requested !== null) jump(requested);
             },
             onError: () => {
@@ -309,6 +323,7 @@ const studio = (() => {
     try {
       const r = await post("/videos", {
         url: el("ytUrl").value,
+        language: el("captionLanguage").value,
         transcript: el("manual").value,
         chapter: el("chapterPick").value,
       });

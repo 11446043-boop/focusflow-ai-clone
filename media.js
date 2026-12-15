@@ -1,3 +1,4 @@
+import { uploads, serveParts } from "./uploads.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { attachVideo, access, scopeVideos } from "./courses.js";
@@ -118,6 +119,7 @@ export async function staff(db, req) {
   return course.id;
 }
 export function media(app, db, auth, index, parser) {
+  uploads(app, db, auth, index, parser);
   app.post(
     "/api/media/:course",
     auth("teacher", "admin"),
@@ -197,6 +199,7 @@ export function media(app, db, auth, index, parser) {
   );
   app.get("/api/media/:id", auth(), async (req, res) => {
     await scopeVideos(db, req);
+    if (await serveParts(req, res, db)) return;
     stream(
       req,
       res,

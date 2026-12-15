@@ -35,7 +35,7 @@ function bind(box, action) {
 }
 function extensions(panel, data, can) {
   const id = data.course.id;
-  if (!data.course.archived) shortPanel(panel, id, can);
+  if (!data.course.archived) shortPanel(panel, id, can, data.videos);
   if (can) analytics(panel, id);
   if (can) screenplay(panel, id);
   if (can) {
@@ -43,9 +43,37 @@ function extensions(panel, data, can) {
       const edit = tool(
         panel,
         "更新教材字幕",
-        `<label>影片<select>${data.videos.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.title) + "</option>").join("")}</select></label><label>選取 SRT 或 VTT<input type="file" accept=".srt,.vtt"></label><button class="solid">更新字幕與索引</button>`,
+        `<label>影片<select>${data.videos.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.title) + "</option>").join("")}</select></label><label>選取 SRT 或 VTT<input type="file" accept=".srt,.vtt"></label><button class="solid">更新字幕與索引</button><button class="soft">下載目前 SRT</button>`,
       );
-      bind(edit, async () => {
+      bind(edit, async (b) => {
+        if (b.className === "soft") {
+          const video = await api(
+            "/videos/" + edit.querySelector("select").value,
+          );
+          const stamp = (t) =>
+            new Date(t * 1000).toISOString().slice(11, 23).replace(".", ",");
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob(
+              [
+                video.segments
+                  .map((s, i) =>
+                    [
+                      i + 1,
+                      stamp(s.start) + " --> " + stamp(s.end),
+                      s.text,
+                    ].join("\n"),
+                  )
+                  .join("\n\n"),
+              ],
+              { type: "text/plain" },
+            ),
+          );
+          a.download = video.id + ".srt";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+          return;
+        }
         const file = edit.querySelector("input").files[0];
         if (!file || file.size > 750000) throw Error("請選擇字幕");
         if (
@@ -62,17 +90,37 @@ function extensions(panel, data, can) {
     const box = tool(
       panel,
       "上傳教學影片",
-      `<label>影片名稱<input maxlength="149"></label><label>MP4 或 WebM，最多 16 MB<input type="file" accept="video/mp4,video/webm"></label><label>SRT 或 VTT 字幕<input type="file" accept=".srt,.vtt"></label><button class="solid">上傳並建立索引</button>`,
+      `<label>影片名稱<input maxlength="149"></label><label>MP4 或 WebM，最多 512 MiB<input type="file" accept="video/mp4,video/webm"></label><label>SRT 或 VTT 字幕<input type="file" accept=".srt,.vtt"></label><button class="solid">上傳並建立索引</button><p role="status"></p><progress value="0" max="1"></progress>`,
     );
     bind(box, async () => {
       const [title, file, caps] = box.querySelectorAll("input");
       if (!caps.files.length || caps.files[0].size > 750000)
         throw Error("請提供字幕");
-      await post("/media/" + id, {
-        title: title.value,
-        file: await encodeFile(file.files[0]),
-        caption: await caps.files[0].text(),
-      });
+      const movie = file.files[0],
+        caption = await caps.files[0].text();
+      if (!movie) throw Error("請選擇影片");
+      const root = "/media/" + id + "/uploads";
+      const upload = await post(root, { title: title.value, size: movie.size });
+      const target = root + "/" + upload.id,
+        n = Math.ceil(movie.size / upload.unit);
+      for (let i = 0; i < n; i++) {
+        box.querySelector("p").textContent = "上傳中 · " + (i + 1) + " / " + n;
+        const part = {
+          part: i,
+          file: await encodeFile(
+            movie.slice(i * upload.unit, (i + 1) * upload.unit),
+          ),
+        };
+        try {
+          await post(target, part);
+        } catch {
+          await new Promise((r) => setTimeout(r, 1000));
+          await post(target, part);
+        }
+        box.querySelector("progress").value = (i + 1) / n;
+      }
+      box.querySelector("p").textContent = "驗證影片並建立字幕索引中…";
+      await post(target, { caption });
       if (campus.id === id) await campus.open(id);
       toast("已新增影片，可至教材與助教設定章節");
     });
@@ -115,6 +163,10 @@ function analytics(panel, id) {
             '"></progress>',
         )
         .join("") || "尚無已分享的問題";
+    box.lastChild.insertAdjacentHTML(
+      "afterbegin",
+      "<p>具備語意向量的提問共 " + r.semantic + " 筆，其他使用字詞比對。</p>",
+    );
     if (advice && r.list.length)
       box.lastChild.insertAdjacentHTML(
         "afterbegin",

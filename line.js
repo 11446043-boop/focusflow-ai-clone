@@ -1,3 +1,4 @@
+import { enabled } from "./showcase.js";
 import {
   randomBytes,
   createHmac,
@@ -23,7 +24,10 @@ export function line(app, db, auth, query) {
       return res.json({ message: "已解除連結" });
     }
     requireOK(
-      key && token && base?.startsWith("https://"),
+      (await enabled(db, "line")) &&
+        key &&
+        token &&
+        base?.startsWith("https://"),
       "尚未設定 LINE 服務",
       503,
     );
@@ -43,15 +47,18 @@ export function line(app, db, auth, query) {
         token &&
         base?.startsWith("https://") &&
         req.raw &&
-        signed(req.raw, key, req.get("x-line-signature")),
+        signed(req.raw, key, req.get("x-line-signature")) &&
+        (await enabled(db, "line")),
       "無效簽章",
       403,
     );
+    requireOK(Array.isArray(req.body.events), "事件格式錯誤");
     for (const e of req.body.events) {
       if (
         e.source?.type !== "user" ||
         !e.source.userId ||
         e.message?.type !== "text" ||
+        !e.webhookEventId ||
         !e.replyToken
       )
         continue;
@@ -157,23 +164,28 @@ export function line(app, db, auth, query) {
       } catch (err) {
         reply = err.publicMessage || "無法處理，請重新確認綁定與修課資格";
       }
-      const r = await fetch("https://api.line.me/v2/bot/message/reply", {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          replyToken: e.replyToken,
-          messages: [
-            typeof reply === "string"
-              ? { type: "text", text: reply.slice(0, 4900) }
-              : reply,
-          ],
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
-      requireOK(r.ok, "LINE 回覆失敗", 503);
+      try {
+        const r = await fetch("https://api.line.me/v2/bot/message/reply", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            replyToken: e.replyToken,
+            messages: [
+              typeof reply === "string"
+                ? { type: "text", text: reply.slice(0, 4900) }
+                : reply,
+            ],
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        requireOK(r.ok, "LINE 回覆失敗", 503);
+      } catch (err) {
+        await db.query("DELETE FROM ff_events WHERE id=$1", [e.webhookEventId]);
+        throw err;
+      }
     }
     res.json({ ok: true });
   });

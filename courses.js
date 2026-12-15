@@ -1,3 +1,4 @@
+import { enabled } from "./showcase.js";
 import { normalizeCover } from "./covers.js";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
@@ -303,7 +304,9 @@ WHERE e.student=$1 AND e.status='active' AND c.published AND NOT c.archived AND 
       chapters,
       announcements,
       videos,
-      ai: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      ai:
+        Boolean(process.env.GEMINI_API_KEY?.trim()) &&
+        (await enabled(db, "ai")),
       ...extra,
     });
   });

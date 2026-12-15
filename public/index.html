@@ -43,6 +43,15 @@
                     aria-label="YouTube 影片連結"
                     placeholder="貼上 YouTube 連結"
                   />
+                  <label
+                    >自動字幕語言<select id="captionLanguage">
+                      <option value="">影片預設</option>
+                      <option value="zh-Hant">繁體中文</option>
+                      <option value="zh-Hans">簡體中文</option>
+                      <option value="en">英文</option>
+                      <option value="ja">日文</option>
+                    </select></label
+                  >
                   <textarea
                     id="manual"
                     aria-label="手動字幕"
@@ -141,6 +150,7 @@
     <button id="install" class="solid" hidden>安裝應用程式</button>
     <script src="/pwa.js"></script>
     <script src="/tools.js"></script>
+    <script src="/showcase.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

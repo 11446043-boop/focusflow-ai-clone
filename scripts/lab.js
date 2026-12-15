@@ -1,4 +1,4 @@
-import { addLessons } from "./lessons.js";
+import { addLessons, exemplars } from "./lessons.js";
 import { fixtures } from "./course-fixtures.js";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
@@ -56,7 +56,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const password = process.env.LAB_PASSWORD;
+  const quick = process.argv.includes("--local");
+  const password = quick
+    ? crypto.randomUUID().slice(0, 18)
+    : process.env.LAB_PASSWORD;
   if (!password || password.length < 12)
     throw Error("請設定獨立的 LAB_PASSWORD，至少 12 個字元");
   const { db, url, appServer } = await lab();
@@ -83,5 +86,18 @@ if (
   );
   await fixtures(db);
   await addLessons(db, appServer);
+  await exemplars(db);
   console.log("隔離測試站", url);
+  if (quick) {
+    console.log(
+      "本機合成帳號 s01 學生、t01 教師、a01 管理員。此次臨時密碼",
+      password,
+    );
+    if (process.platform === "win32") {
+      const { spawn } = await import("node:child_process");
+      spawn("explorer.exe", [url], { stdio: "ignore" }).on("error", () =>
+        console.log("請手動開啟上方網址"),
+      );
+    }
+  }
 }

@@ -732,3 +732,81 @@ header details {
 #side {
   z-index: 5;
 }
+.labbar {
+  padding: 6px 14px;
+  text-align: center;
+  color: #b1f9ff;
+  background: #192952;
+  font-size: 12px;
+}
+.lab .mast nav .brand small:after {
+  content: " · 隔離展示";
+  letter-spacing: 0;
+}
+.track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 18px;
+  animation: fade 0.3s;
+}
+.track .box {
+  border-radius: 20px;
+  background: linear-gradient(145deg, var(--paper) 75%, var(--tint));
+  border: 1px solid var(--border);
+}
+.track h2 {
+  margin: 14px 0;
+}
+.track p {
+  margin-top: 12px;
+}
+.track i {
+  color: var(--accent);
+}
+.track button,
+.extra button {
+  min-height: 44px;
+}
+.track progress,
+.extra progress {
+  width: 100%;
+  accent-color: #6651df;
+}
+.extra summary {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 16px;
+  min-height: 44px;
+}
+.extra summary:after {
+  content: "＋";
+  font-size: 21px;
+}
+.extra[open] summary:after {
+  content: "−";
+}
+.extra[open] > div {
+  border-top: 1px solid var(--border);
+  padding: 16px 0 0;
+  animation: fade 0.24s;
+}
+.extra video {
+  object-fit: contain;
+}
+.extra .soft:disabled,
+.track button:disabled {
+  opacity: 0.58;
+}
+.extra a {
+  display: block;
+  text-align: center;
+  padding: 10px;
+  font-weight: bold;
+}
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .extra[open] > div {
+    animation: none;
+  }
+}

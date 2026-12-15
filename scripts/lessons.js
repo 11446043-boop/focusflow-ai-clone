@@ -41,3 +41,25 @@ export async function addLessons(db, app) {
     );
   }
 }
+export async function exemplars(db) {
+  const { readFile } = await import("node:fs/promises");
+  const bytes = await readFile(new URL("./media/recap.mp4", import.meta.url));
+  const course = (
+    await db.query("SELECT id FROM ff_courses WHERE code='IM301'")
+  ).rows[0].id;
+  const teacher = (await db.query("SELECT id FROM ff_users WHERE code='t01'"))
+    .rows[0].id;
+  await db.query(
+    "INSERT INTO ff_shorts(id,course,author,title,theme,bytes,mime,status) VALUES($1,$2,$3,'展示範例｜主鍵與外鍵','wave',$4,'video/mp4','live')",
+    [crypto.randomUUID(), course, teacher, bytes],
+  );
+  await db.query(
+    "INSERT INTO ff_scripts(course,author,title,duration,body) VALUES($1,$2,'合成教材｜關聯資料庫',30,'第一鏡：展示學生表，說明主鍵。第二鏡：以選課表說明外鍵。第三鏡：核對兩表的學號。')",
+    [course, teacher],
+  );
+  for (const q of ["什麼是主鍵", "主鍵是什麼", "學號可以重複嗎"])
+    await db.query(
+      "INSERT INTO ff_questions(course,question,topic) VALUES($1,$2,'合成範例｜資料表')",
+      [course, q],
+    );
+}

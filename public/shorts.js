@@ -1,4 +1,4 @@
-function shortPanel(panel, id, can) {
+function shortPanel(panel, id, can, videos) {
   const url = "/shorts/" + id;
   const box = tool(
     panel,
@@ -23,6 +23,11 @@ function shortPanel(panel, id, can) {
     preview.src = URL.createObjectURL(blob);
     preview.hidden = false;
   }
+  if (can)
+    movieBuilder(panel, id, videos, (clip, name) => {
+      title.value = name;
+      load(clip);
+    });
   file.onchange = () => {
     if (file.files.length) load(file.files[0]);
   };

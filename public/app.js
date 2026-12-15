@@ -125,9 +125,10 @@ const items = {
   profile: ["user-round", "個人中心", "管理資料與密碼"],
   users: ["users", "使用者管理", "管理角色與帳號狀態"],
   review: ["shield-check", "教師資格審核", "處理待審教師申請"],
+  services: ["activity", "服務設定", "Gemini 與 LINE"],
   audit: ["activity", "操作紀錄", "檢視登入與管理活動"],
 };
-const future = ["learn"];
+const future = [];
 const homes = {
   student: "學習首頁",
   teacher: "教學儀表板",
@@ -138,7 +139,7 @@ function menu() {
   return {
     student: ["courses", "video", "ai", "learn"],
     teacher: ["teach", "roster", "video", "ai"],
-    admin: ["teach", "users", "review", "audit", "video", "ai"],
+    admin: ["teach", "users", "review", "services", "audit", "video", "ai"],
   }[user.role];
 }
 function nav(k, card = false) {
@@ -204,6 +205,8 @@ async function show(k) {
     studio.init();
     return loadList();
   }
+  if (k === "learn") return historyPage(area);
+  if (k === "services") return servicePage(area);
   if (k === "profile") {
     area.innerHTML = `<div class="grid"><form class="box" data-form="profile"><h2>個人資料</h2><p>${esc(user.email)} · ${esc(user.code)}</p>${field("name", "顯示名稱", "text", user.name)}<button class="primary">儲存變更</button></form><form class="box" data-form="password"><h2>變更密碼</h2>${field("current", "目前密碼", "password") + pw}<button class="primary">更新並登出所有裝置</button></form></div>`;
     if (user.role === "student") {
@@ -212,6 +215,9 @@ async function show(k) {
         "LINE 智慧助教",
         "<button class=solid>取得綁定碼</button><button>解除綁定</button><p></p>",
       );
+      box.lastChild.textContent = (await api("/link")).bound
+        ? "已綁定，請私訊「課程」選擇教材。"
+        : "尚未綁定，請先取得一次性代碼。";
       bind(
         box,
         async (b) =>
@@ -374,6 +380,13 @@ document.addEventListener("submit", async (e) => {
 (async () => {
   const info = await api("/demo-users");
   formal = info.formal;
+  if (info.lab) {
+    document.body.classList.add("lab");
+    $("#shell main").insertAdjacentHTML(
+      "afterbegin",
+      '<div class="labbar">隔離展示 · 合成帳號與教材 · 紀錄僅保留至本次服務結束</div>',
+    );
+  }
   demo = info.enabled;
   if (!formal) return access("landing");
   if (location.hash.startsWith("#reset=")) {

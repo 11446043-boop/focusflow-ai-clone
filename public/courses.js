@@ -80,7 +80,7 @@ const campus = (() => {
     const facet = (key) =>
       [...new Set(list.map((c) => c[key]))].map((s) => opt(s, s)).join("");
     target().innerHTML = `<div class="camp">
-${k === "home" ? `<section class="welcome"><small>${homes[user.role]}</small><h1>你好，${esc(user.name)}</h1><p>${staff() ? "從課程概覽發布公告，或直接管理教材與學生。" : "學習進度與觀看紀錄開發中"}</p><div class="actions">${(staff() ? ["roster", "video", "ai"] : ["ai", "video", "profile"]).map((x) => button(x, icon(items[x][0]) + items[x][1])).join("")}</div></section>` : ""}
+${k === "home" ? `<section class="welcome"><small>${homes[user.role]}</small><h1>你好，${esc(user.name)}</h1><p>${staff() ? "從課程概覽發布公告，或直接管理教材與學生。" : "到進度與紀錄，接著上次的片段繼續學習。"}</p><div class="actions">${(staff() ? ["roster", "video", "ai"] : ["ai", "video", "learn"]).map((x) => button(x, icon(items[x][0]) + items[x][1])).join("")}</div></section>` : ""}
  <div class="spread"><div><h1>${heading}</h1><p>${note}</p></div>${staff() ? action("new", icon("plus") + "新增課程", "solid") : action("join", icon("plus") + "加入課程", "solid")}</div>
  ${stats.length ? '<div class="metrics">' + stats.map(([ic, l, v]) => `<div><i>${icon(ic)}</i><div><small>${l}</small><b>${v}</b></div></div>`).join("") + "</div>" : ""}
  ${admin() && legacy.length ? action("legacy", "未分配教材 · " + legacy.length + " 部　管理指派") : ""}

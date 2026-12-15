@@ -1,4 +1,4 @@
-> **v1.0.0 操作入口**　[安裝、展示、系統架構與驗收](docs/guide.md)。完整功能需 Node.js 24、FFmpeg（含 ffprobe）、PostgreSQL 與 pgvector。隔離版以記憶體資料庫代替外部服務。正式部署須先完成 001 至 010 遷移，舊版 render.yaml 未保證提供 ffprobe，請參閱 Docker 說明。
+> **v1.1.0 操作入口**　[本機展示、服務設定與驗收結果](docs/v11.md)。第一次使用請安裝 Node.js 24 和 FFmpeg，再雙擊 Start-FocusFlow.cmd。獨立測試站需 PostgreSQL、pgvector 及 001 至 011 遷移。以下保留[歷版說明](docs/guide.md)，版本差異以 v1.1.0 手冊為準。
 
 # FocusFlow AI 智慧學習平台
 

@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 10);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 11);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -464,6 +464,7 @@ test("LINE 隔離端對端、一次性代碼、選課、引用與解除", async 
   const f = globalThis.fetch;
   globalThis.fetch = (u, o) => {
     if (!u.startsWith("https://api.line.me/")) return f(u, o);
+    if (u.endsWith("/bot/info")) return Response.json({});
     responses.push(JSON.parse(o.body).messages[0]);
     return Response.json({});
   };
@@ -486,13 +487,13 @@ test("LINE 隔離端對端、一次性代碼、選課、引用與解除", async 
       return r.json();
     };
     const userId = randomUUID();
-    async function event(text) {
+    async function event(text, webhookEventId = randomUUID()) {
       await send("/line/webhook", {
         events: [
           {
             source: { type: "user", userId },
             message: { type: "text", text },
-            webhookEventId: randomUUID(),
+            webhookEventId,
             replyToken: randomUUID(),
           },
         ],
@@ -502,7 +503,13 @@ test("LINE 隔離端對端、一次性代碼、選課、引用與解除", async 
     const pin = (await send("/api/link", {})).message.split("：").at(-1);
     assert.match((await event(pin)).text, /綁定成功/);
     assert.match((await event(pin)).text, /無效/);
-    assert.ok((await event("課程")).text.includes(code));
+    const id = randomUUID();
+    assert.equal((await call(who, "link")).bound, true);
+    await call("adm", "admin/services", { key: "line", value: "check" });
+    assert.ok((await event("課程", id)).text.includes(code));
+    const before = responses.length;
+    await event("課程", id);
+    assert.equal(responses.length, before);
     assert.match((await event("選課 " + code)).text, /已選擇/);
     const result = await event("課程甲");
     assert.equal(result.type, "flex");
@@ -566,4 +573,130 @@ test("SRT 重新索引及原稿保存", async () => {
     ).rows[0].payload.segments[0].start,
     45,
   );
+});
+test("分段上傳超過 16 MiB、缺段拒絕、重試、跨段讀取與權限", async () => {
+  const base = "media/" + b + "/uploads",
+    unit = 4194304,
+    size = unit * 4 + 100;
+  const { id } = await call("two", base, { size, title: "大影片" });
+  const path = base + "/" + id,
+    caption = "WEBVTT\n\n00:00.000 --> 00:03.000\n主鍵";
+  await call("tea", path, { caption }, 403);
+  await call("two", path, { caption }, 409);
+  for (const part of [0, 1, 2, 3, 4, 4]) {
+    const bytes = Buffer.alloc(part === 4 ? 100 : unit, part);
+    if (!part) readFileSync("scripts/media/0.webm").copy(bytes);
+    await call("two", path, { file: bytes.toString("base64"), part });
+  }
+  const movie = await call("two", path, { caption });
+  const r = await fetchLocal(url + "/api/media/" + movie.id + "?course=" + b, {
+    headers: { cookie: people.two.cookie, range: "bytes=16777214-16777217" },
+  });
+  assert.equal(r.status, 206);
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [3, 3, 4, 4]);
+  await call("tea", "media/" + movie.id + "?course=" + b, undefined, 403);
+});
+test("實際播放秒數去重、履歷與服務設定權限", async () => {
+  const who = (
+    await db.query(
+      "SELECT code FROM ff_users JOIN ff_enrollments ON student=id WHERE course=$1 AND status='active'",
+      [a],
+    )
+  ).rows[0].code;
+  for (let i = 0; i < 2; i++)
+    await call(who, "learning/" + vid + "?course=" + a, {
+      duration: 100,
+      position: 90,
+      seconds: [1, 2, 2],
+    });
+  assert.equal((await call(who, "learning"))[0].seconds, 2);
+  await call(who, "admin/services", undefined, 403);
+  await call("adm", "admin/services", { key: "ai", value: false });
+  assert.equal((await call("adm", "admin/services")).preferences.ai, false);
+  await call("adm", "admin/services", { key: "ai", value: true });
+});
+test("逐句配音直式 MP4 與向量分群", async () => {
+  const { groups } = await import("../insights.js");
+  assert.equal(
+    groups([
+      { question: "主鍵", embedding: "[1,0]" },
+      { question: "識別", embedding: "[1,0]" },
+    ])[0].count,
+    2,
+  );
+  await call("stu", "reel/" + b, { topic: "資料庫" }, 403);
+  const r = await fetchLocal(url + "/api/reel/" + b, {
+    method: "POST",
+    headers: {
+      cookie: people.two.cookie,
+      "X-FocusFlow": "1",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      topic: "資料庫",
+      script: "主鍵是唯一的。學號不能重複。",
+    }),
+  });
+  assert.equal(r.status, 200);
+  assert.equal(
+    Buffer.from(await r.arrayBuffer()).toString("ascii", 4, 8),
+    "ftyp",
+  );
+});
+test("YouTube 指定繁體字幕並保留毫秒", async () => {
+  const old = globalThis.fetch;
+  globalThis.fetch = async (u, o) =>
+    String(u).includes("/timedtext")
+      ? new Response('<p t="1234" d="800">教材</p>')
+      : String(u).includes("youtubei")
+        ? Response.json({
+            captions: {
+              playerCaptionsTracklistRenderer: {
+                captionTracks: [
+                  {
+                    languageCode: "zh-Hant",
+                    baseUrl: "https://www.youtube.com/api/timedtext",
+                  },
+                ],
+              },
+            },
+          })
+        : old(u, o);
+  try {
+    const id = "youtube0001";
+    await call("two", "videos?course=" + b, {
+      url: "https://youtu.be/" + id,
+      language: "zh-Hant",
+    });
+    assert.equal((await db.get(id)).segments[0].start, 1.234);
+  } finally {
+    globalThis.fetch = old;
+  }
+});
+
+test("隔離連線測試、開關與新增資料還原", async () => {
+  const path = "admin/services",
+    probe = { key: "ai", value: "check" };
+  await call("adm", path, probe);
+  await call("adm", path, { key: "ai", value: false });
+  await call("adm", path, probe, 400);
+  await call("adm", path, { key: "ai", value: true });
+  const restore = await PGlite.create({
+    extensions: { vector },
+    loadDataDir: await engine.dumpDataDir("none"),
+  });
+  try {
+    for (const sql of [
+      "SELECT md5(bytes) AS hash FROM ff_parts ORDER BY upload,part",
+      "SELECT video FROM ff_uploads ORDER BY id",
+      "SELECT watched FROM ff_learning ORDER BY student,course,video",
+      "SELECT * FROM ff_preferences ORDER BY key",
+    ]) {
+      const rows = (await restore.query(sql)).rows;
+      assert.ok(rows.length);
+      assert.deepEqual(rows, (await db.query(sql)).rows);
+    }
+  } finally {
+    await restore.close();
+  }
 });
