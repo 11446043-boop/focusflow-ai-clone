@@ -7,7 +7,13 @@ const ux = (() => {
   const skeleton =
     '<div class="skeleton" role="status" aria-label="載入中"><span></span><span></span><span></span></div>';
   function landing() {
-    const start = formal ? "register" : demo ? "demo" : "off";
+    const start = document.body.classList.contains("restricted")
+      ? "login"
+      : formal
+        ? "register"
+        : demo
+          ? "demo"
+          : "off";
     $("#login").className = "landing";
     $("#login").innerHTML = `<div class="mast">
  <nav class="wrap" aria-label="首頁導覽">${brand}<div id="publicnav"><a href="#features">平台功能</a><a href="#scenes">使用情境</a><a href="#assistant">AI 智慧助教</a></div><div class="actions">${theme()}${button(formal ? "login" : start, formal ? "登入" : "示範入口", "signin")}${formal ? button("register", "建立帳號", "smallcta") : ""}<button class="hamb tool" aria-controls="publicnav" aria-expanded="false" aria-label="網站選單">${icon("menu")}</button></div></nav>

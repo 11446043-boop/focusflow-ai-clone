@@ -10,3 +10,4 @@ RUN chmod a+r *.js package*.json && chmod -R a+rX public migrations
 USER node
 ENV NODE_ENV=production
 CMD ["node","server.js"]
+COPY --chown=node:node scripts ./scripts

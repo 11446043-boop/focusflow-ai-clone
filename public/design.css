@@ -810,3 +810,7 @@ header details {
     animation: none;
   }
 }
+.restricted [data-go="register"],
+.restricted [data-go="forgot"] {
+  display: none !important;
+}

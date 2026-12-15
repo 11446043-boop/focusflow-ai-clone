@@ -100,6 +100,7 @@ const DEMO_USERS = {
 app.get("/api/demo-users", (req, res) =>
   res.json({
     lab: !!app.locals.samples,
+    restricted: !!app.locals.restricted,
     enabled: DEMO_ON,
     formal: !!db.transaction,
     users: DEMO_ON ? DEMO_USERS : {},

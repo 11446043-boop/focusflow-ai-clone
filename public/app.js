@@ -380,11 +380,14 @@ document.addEventListener("submit", async (e) => {
 (async () => {
   const info = await api("/demo-users");
   formal = info.formal;
+  if (info.restricted) document.body.classList.add("restricted");
   if (info.lab) {
     document.body.classList.add("lab");
     $("#shell main").insertAdjacentHTML(
       "afterbegin",
-      '<div class="labbar">隔離展示 · 合成帳號與教材 · 紀錄僅保留至本次服務結束</div>',
+      info.restricted
+        ? '<div class="labbar">受限展示站 · 合成教材 · 操作會儲存，請勿輸入真實個資</div>'
+        : '<div class="labbar">隔離展示 · 合成帳號與教材 · 紀錄僅保留至本次服務結束</div>',
     );
   }
   demo = info.enabled;

@@ -84,8 +84,9 @@ export function local(file) {
   };
 }
 
-function postgres(client) {
+function postgres(client, outer) {
   async function transaction(work) {
+    if (outer) return work(client);
     const c = await client.connect();
     try {
       await c.query("BEGIN");
@@ -101,6 +102,7 @@ function postgres(client) {
   }
   return {
     transaction,
+    atomic: (work) => transaction((c) => work(postgres(c, true))),
     query: (sql, args) => client.query(sql, args),
     async migrate() {
       for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {

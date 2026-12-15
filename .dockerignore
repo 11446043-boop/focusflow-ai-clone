@@ -5,3 +5,9 @@
 !public/**
 !migrations/
 !migrations/**
+!scripts/
+!scripts/course-fixtures.js
+!scripts/lessons.js
+!scripts/media/
+!scripts/media/*.webm
+!scripts/media/recap.mp4
