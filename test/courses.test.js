@@ -1,0 +1,317 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
+import { lab } from "../scripts/lab.js";
+import { register } from "../accounts.js";
+const fetchLocal = globalThis.fetch;
+const prompts = [];
+let embeddings = 0;
+const legacy = "oldoldold01";
+const original = {
+  [legacy]: {
+    id: legacy,
+    title: "舊影片",
+    segments: [{ id: 0, start: 0, end: 5, text: "舊教材" }],
+  },
+};
+async function beforeMigrate(store, engine) {
+  await engine.exec(
+    "CREATE TABLE ff_migrations(version integer PRIMARY KEY, checksum text NOT NULL)",
+  );
+  for (const v of [1, 2]) {
+    const sql = readFileSync(
+      new URL("../migrations/00" + v + ".sql", import.meta.url),
+      "utf8",
+    );
+    await engine.exec(sql);
+    await engine.query("INSERT INTO ff_migrations VALUES($1,$2)", [
+      v,
+      createHash("sha256").update(sql).digest("hex"),
+    ]);
+  }
+  await store.put(original);
+}
+const { db, url, engine, close } = await lab({ mockAI: true, beforeMigrate });
+globalThis.fetch = async (url, opts) => {
+  if (url.includes("youtube.com")) return Response.json({ title: "教學影片" });
+  const body = JSON.parse(opts.body);
+  if (body.requests) {
+    embeddings++;
+    return Response.json({
+      embeddings: body.requests.map(() => ({ values: Array(768).fill(0.2) })),
+    });
+  }
+  prompts.push(body.contents[0].parts[0].text);
+  return Response.json({
+    candidates: [{ content: { parts: [{ text: "模擬回答 [00:45]" }] } }],
+  });
+};
+after(async () => {
+  globalThis.fetch = fetchLocal;
+  await close();
+});
+const people = {};
+async function call(who, path, body, status = 200) {
+  const r = await fetchLocal(url + "/api/" + path, {
+    headers: {
+      cookie: people[who]?.cookie || "",
+      "Content-Type": "application/json",
+      "X-FocusFlow": "1",
+    },
+    method: body ? "POST" : "GET",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const d = r.headers.get("content-type")?.includes("csv")
+    ? await r.text()
+    : await r.json();
+  assert.equal(r.status, status, who + " " + path + " " + (d.error || ""));
+  if (r.headers.has("set-cookie"))
+    d.cookie = r.headers.get("set-cookie").split(";")[0];
+  return d;
+}
+for (const code of ["adm", "tea", "two", "stu", "xyz", "ccc"]) {
+  const admin = code === "adm",
+    password = randomUUID(),
+    role = ["tea", "two"].includes(code) ? "teacher" : "student";
+  const { id } = await register(
+    db,
+    {
+      name: "測試" + code,
+      code,
+      email: code + "@example.invalid",
+      password,
+      role,
+    },
+    admin,
+  );
+  if (role === "teacher")
+    await call("adm", "admin/users/" + id, { action: "approve" });
+  people[code] = {
+    id,
+    ...(await call(code, admin ? "admin/login" : "login", {
+      login: code,
+      password,
+    })),
+  };
+}
+const draft = {
+  name: "資料庫",
+  code: "CS01",
+  year: 115,
+  term: "上學期",
+  schedule: "星期三",
+  location: "資管一館",
+  category: "資料科學",
+  cover: "orbit",
+  published: true,
+};
+const a = (await call("tea", "courses", draft)).id;
+const b = (await call("two", "courses", { ...draft, code: "CS02" })).id;
+const path = "courses/" + a,
+  vid = "abcdefghijk",
+  other = "zzzzzzzzzzz";
+const join = (code, status = 200, who = "stu") =>
+  call(who, "courses/join", { code }, status);
+const invite = async (approval = false, quota = 5) =>
+  (await call("tea", path + "/invite", { hours: 24, quota, approval })).code;
+test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
+  await db.migrate();
+  assert.deepEqual(await db.get(legacy), original[legacy]);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 3);
+  assert.equal(
+    (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
+      .rows.length,
+    0,
+  );
+});
+test("課程建立、更新、教師隔離與代碼唯一", async () => {
+  await call("tea", path + "/edit", { ...draft, name: "新版" });
+  assert.equal((await call("tea", path)).course.name, "新版");
+  await call("two", path + "/edit", draft, 403);
+  await call("two", path, undefined, 403);
+  await call("tea", "courses", draft, 409);
+  await call("stu", "courses", draft, 403);
+});
+test("邀請碼過期、停用、重新產生、額度與重複修課", async () => {
+  let code = await invite();
+  await db.query("UPDATE ff_course_invites SET expires=now()-interval '1 day'");
+  await join(code, 400);
+  code = await invite();
+  await call("tea", path + "/disable", {});
+  await join(code, 400);
+  const fresh = await invite(false, 1);
+  await join(code, 400);
+  await join(fresh);
+  await join(fresh, 409);
+  await join(fresh, 400, "xyz");
+  assert.equal((await call("tea", path)).course.students, 1);
+});
+test("章節及公告、舊教材預設隔離、管理員指派、教師影片匯入", async () => {
+  const chapter = (
+    await call("tea", path + "/chapter", { position: 1, title: "第一章" })
+  ).id;
+  await call("tea", path + "/announce", { title: "教室異動", body: "改教室" });
+
+  await call("stu", "videos/" + legacy, undefined, 403);
+  await call("tea", path + "/assign", { video: legacy }, 403);
+  assert.equal((await call("adm", "courses/legacy"))[0].id, legacy);
+  await call("adm", path + "/assign", { video: legacy, chapter });
+  await call("tea", "videos?course=" + a, {
+    url: vid,
+    transcript: "00:45 課程甲",
+    chapter,
+  });
+  await call("two", "videos?course=" + b, {
+    url: other,
+    transcript: "00:45 其他課程機密",
+  });
+  const view = await call("stu", path);
+  assert.equal(view.videos.length, 2);
+  assert.equal(view.announcements.length, 1);
+  assert(!view.roster && !view.invite);
+});
+test("已修學生只能存取課內逐字稿與影片，禁止修改參數越權", async () => {
+  const route = "videos/" + vid + "?course=" + a;
+  assert.equal((await call("stu", route)).segments[0].start, 45);
+  await call("xyz", route, undefined, 403);
+  await call("stu", "videos/" + other + "?course=" + a, undefined, 403);
+  await call("stu", "videos?course=" + b, undefined, 403);
+  await call("stu", "videos", undefined, 403);
+  await call("stu", "videos/" + vid + "/search?q=x", undefined, 403);
+  await call("stu", "videos/" + legacy + "/search?q=教材&course=" + a);
+  await call(
+    "xyz",
+    "videos/" + legacy + "/search?q=教材&course=" + a,
+    undefined,
+    403,
+  );
+});
+test("向量搜尋與 AI 問答限課程，拒絕時不呼叫模型", async () => {
+  const before = embeddings;
+  await call("stu", "courses/" + b + "/ask", { question: "問題" }, 403);
+  await call("xyz", path + "/search?q=課程", undefined, 403);
+  await call(
+    "stu",
+    "videos/" + other + "/ask?course=" + a,
+    { question: "問題" },
+    403,
+  );
+  assert.equal(embeddings, before);
+  const result = await call("stu", path + "/ask", { question: "課程" });
+  assert.equal(result.sources[0].video, vid);
+  assert.equal(result.sources[0].start, 45);
+  assert.match(prompts.at(-1), /課程甲/);
+  assert(!prompts.at(-1).includes("其他課程機密"));
+  assert.equal(
+    (await call("stu", path + "/search?q=課程")).results[0].video,
+    vid,
+  );
+});
+test("封存、草稿隱藏、恢復後教材及修課資料完整", async () => {
+  await call("adm", path + "/archive", {});
+  await call("stu", path, undefined, 403);
+  assert.equal((await call("adm", path)).course.students, 1);
+  await call("adm", path + "/restore", {});
+  assert.equal((await call("stu", path)).videos.length, 2);
+  await call("tea", path + "/edit", { ...draft, published: false });
+  await call("stu", path, undefined, 403);
+  await call("tea", path + "/edit", draft);
+});
+test("移除後撤銷教材及 AI 存取，保留正式帳號，重新申請與審核", async () => {
+  const student = people.stu.id;
+  await call("tea", path + "/remove", { student });
+  await call("stu", "videos/" + vid + "?course=" + a, undefined, 403);
+  await call("stu", path + "/ask", { question: "課程" }, 403);
+  await call("stu", "me");
+  assert.equal((await join(await invite())).status, "pending");
+  await call("stu", path, undefined, 403);
+  await call("tea", path + "/approve", { student });
+  await call("stu", path);
+});
+test("CSV 預覽、重複檢查、格式與容量、原子匯入及名單匯出", async () => {
+  const file = {
+    csv: "學號\nxyz\nxyz\nstu\nnotfound",
+    filename: "名單.csv",
+    mime: "text/csv",
+  };
+  const result = await call("tea", path + "/preview", file);
+  assert.equal(result.rows.filter((r) => r.error).length, 3);
+  await call("tea", path + "/import", file, 400);
+  assert.equal((await call("tea", path)).course.students, 1);
+  for (const change of [
+    { filename: "a.exe" },
+    { mime: "image/png" },
+    { csv: "學號\n" + "x".repeat(65536) },
+    { csv: "學號\n" + "xyz\n".repeat(201) },
+  ])
+    await call("tea", path + "/preview", { ...file, ...change }, 400);
+  await call("tea", path + "/import", { ...file, csv: "學號\nxyz\nccc" });
+  assert.match(await call("tea", path + "/export"), /xyz/);
+  await call("stu", path + "/export", undefined, 403);
+});
+test("需審核的邀請碼、退回及非授課教師不可取得或匯出名單", async () => {
+  const code = (
+    await call("two", "courses/" + b + "/invite", {
+      hours: 1,
+      quota: 1,
+      approval: true,
+    })
+  ).code;
+  assert.equal((await join(code, 200, "ccc")).status, "pending");
+  await call("ccc", "courses/" + b, undefined, 403);
+  await call("tea", "courses/" + b + "/export", undefined, 403);
+  await call(
+    "tea",
+    "courses/" + b + "/approve",
+    { student: people.ccc.id },
+    403,
+  );
+  await call("two", "courses/" + b + "/reject", { student: people.ccc.id });
+  await call("ccc", "courses/" + b, undefined, 403);
+});
+test("管理員全站統計、替換教師及操作紀錄", async () => {
+  assert.equal((await call("adm", "courses")).list.length, 2);
+  await call("adm", path + "/edit", { ...draft, teacher: people.two.id });
+  await call("tea", path, undefined, 403);
+  const view = await call("two", path);
+  assert.equal(view.course.students, 3);
+  assert(view.logs.some((r) => r.action.includes("變更授課教師")));
+});
+test("完整隔離庫快照還原後驗證課程、選課、舊教材與向量", async () => {
+  const snapshot = await engine.dumpDataDir("none");
+  const restored = await PGlite.create({
+    loadDataDir: snapshot,
+    extensions: { vector },
+  });
+  try {
+    for (const table of [
+      "ff_courses",
+      "ff_users",
+      "ff_migrations",
+      "ff_audit",
+      "ff_sessions",
+      "ff_resets",
+      "ff_enrollments",
+      "ff_videos",
+      "ff_segments",
+      "ff_course_videos",
+      "ff_course_teachers",
+      "ff_chapters",
+      "ff_announcements",
+      "ff_course_invites",
+      "ff_course_log",
+    ]) {
+      const sql =
+        "SELECT row_to_json(t)::text AS record FROM " + table + " t ORDER BY 1";
+      assert.deepEqual(
+        (await restored.query(sql)).rows,
+        (await db.query(sql)).rows,
+      );
+    }
+  } finally {
+    await restored.close();
+  }
+});

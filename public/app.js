@@ -16,6 +16,8 @@ const fmt = (s) => {
   return (h ? h + ":" : "") + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
 };
 async function api(p, o = {}) {
+  if (formal && p.startsWith("/videos") && campus.id)
+    p += (p.includes("?") ? "&" : "?") + "course=" + campus.id;
   const r = await fetch("/api" + p, {
     ...o,
     headers: {
@@ -60,13 +62,15 @@ function hits(list) {
     list
       .map(
         (r) =>
-          `<div class="hit" data-time="${r.start}"><span class="t">▶ ${fmt(r.start)}–${fmt(r.end)}</span> <span class="sm">相關度 ${r.score}</span><div>${esc(r.text)}</div></div>`,
+          `<div class="hit" data-time="${r.start}" data-video="${esc(r.video || curId)}">${r.title ? esc(r.title) + " · " : ""}<span class="t">▶ ${fmt(r.start)}–${fmt(r.end)}</span> <span class="sm">相關度 ${r.score}</span><div>${esc(r.text)}</div></div>`,
       )
       .join("") || '<div class="sm">沒有結果</div>'
   );
 }
 async function loadList(sel) {
+  const source = campus.id;
   const list = await api("/videos");
+  if (source !== campus.id) return;
   const s = $("#vsel");
   s.innerHTML = list.length
     ? list
@@ -83,9 +87,30 @@ function pick() {
   curId = $("#vsel").value || null;
   $("#sres").innerHTML = $("#ares").innerHTML = $("#answer").textContent = "";
   if (curId) loadPlayer(curId);
+  updateTranscript();
+}
+async function updateTranscript() {
+  const id = curId,
+    cid = campus.id,
+    box = $("#transcript");
+  box.textContent = "";
+  if (!id) return;
+  try {
+    const v = await api("/videos/" + id);
+    if (id !== curId || cid !== campus.id) return;
+    box.innerHTML = v.segments
+      .map(
+        (s) =>
+          `<button type="button" class="hit line" data-time="${s.start}" data-video="${esc(v.id)}"><span class="t">${fmt(s.start)}</span> ${esc(s.text)}</button>`,
+      )
+      .join("");
+  } catch (e) {
+    if (id === curId && cid === campus.id) box.textContent = e.message;
+  }
 }
 $("#vsel").onchange = pick;
 $("#addBtn").onclick = async () => {
+  const cid = campus.id;
   $("#addMsg").textContent = "處理中，請稍候…";
   try {
     const d = await api("/videos", {
@@ -93,8 +118,10 @@ $("#addBtn").onclick = async () => {
       body: JSON.stringify({
         url: $("#ytUrl").value,
         transcript: $("#manual").value,
+        chapter: $("#chapterPick").value,
       }),
     });
+    if (campus.id !== cid) return;
     $("#addMsg").textContent =
       `完成：${d.segments} 段，${d.semantic ? "已建立語意索引" : "僅關鍵字搜尋（語意索引未啟用）"}`;
     await loadList(d.id);
@@ -103,39 +130,59 @@ $("#addBtn").onclick = async () => {
   }
 };
 $("#sBtn").onclick = async () => {
-  const id = curId;
+  const id = curId,
+    cid = campus.id,
+    route =
+      cid && $("#scope").value === "course"
+        ? "/courses/" + cid
+        : "/videos/" + id;
   if (!id) return;
   try {
     const d = await api(
-      `/videos/${id}/search?q=` + encodeURIComponent($("#q").value),
+      `${route}/search?q=` + encodeURIComponent($("#q").value),
     );
-    if (curId === id) $("#sres").innerHTML = hits(d.results);
+    if (curId === id && campus.id === cid)
+      $("#sres").innerHTML = hits(d.results);
   } catch (e) {
-    if (curId === id) $("#sres").textContent = e.message;
+    if (curId === id && campus.id === cid) $("#sres").textContent = e.message;
   }
 };
 $("#aBtn").onclick = async () => {
-  const id = curId;
+  const id = curId,
+    cid = campus.id,
+    route =
+      cid && $("#scope").value === "course"
+        ? "/courses/" + cid
+        : "/videos/" + id;
   if (!id) return;
   $("#answer").textContent = "思考中…";
   $("#ares").innerHTML = "";
   try {
-    const d = await api(`/videos/${curId}/ask`, {
+    const d = await api(`${route}/ask`, {
       method: "POST",
       body: JSON.stringify({ question: $("#ask").value }),
     });
-    if (curId !== id) return;
+    if (curId !== id || campus.id !== cid) return;
     $("#answer").textContent = d.answer;
     $("#ares").innerHTML =
       "<div class='sm' style='margin-top:8px'>引用片段（點擊回放）</div>" +
       hits(d.sources);
   } catch (e) {
-    if (curId === id) $("#answer").textContent = e.message;
+    if (curId === id && campus.id === cid) $("#answer").textContent = e.message;
   }
 };
 document.addEventListener("click", (event) => {
   const hit = event.target.closest(".hit");
-  if (hit) seek(Number(hit.dataset.time));
+  if (hit) {
+    const v = hit.dataset.video,
+      t = Number(hit.dataset.time);
+    if (v !== curId && [...$("#vsel").options].some((o) => o.value === v)) {
+      $("#vsel").value = curId = v;
+      updateTranscript();
+      if (player?.loadVideoById) player.loadVideoById(v, t);
+      else loadPlayer(v);
+    } else if (v === curId) seek(t);
+  }
 });
 const icon = (id) =>
   `<svg aria-hidden="true"><use href="/icons.svg#${id}"/></svg>`;
@@ -215,7 +262,7 @@ const items = {
   review: ["shield-check", "教師資格審核", "處理待審教師申請"],
   audit: ["activity", "操作紀錄", "檢視登入與管理活動"],
 };
-const future = ["courses", "learn", "teach", "roster"];
+const future = ["learn"];
 const homes = {
   student: "學習首頁",
   teacher: "教學儀表板",
@@ -224,9 +271,9 @@ const homes = {
 function menu() {
   if (!formal) return user.role === "student" ? ["ai"] : ["video", "ai"];
   return {
-    student: ["ai", "courses", "learn"],
-    teacher: ["video", "ai", "teach", "roster"],
-    admin: ["users", "review", "audit", "video", "ai"],
+    student: ["courses", "ai", "learn"],
+    teacher: ["teach", "roster", "video", "ai"],
+    admin: ["teach", "users", "review", "audit", "video", "ai"],
   }[user.role];
 }
 function nav(k, card = false) {
@@ -278,6 +325,9 @@ function rows(users) {
   );
 }
 async function show(k) {
+  campus.id = null;
+  campus.epoch++;
+  player?.pauseVideo?.();
   page = k;
   $("#side").classList.remove("open");
   $("#shade").hidden = true;
@@ -285,6 +335,12 @@ async function show(k) {
   const area = $("#page");
   $("#app").classList.add("hide");
   area.innerHTML = '<p class="busy">載入中…</p>';
+  if (
+    formal &&
+    (["courses", "teach", "roster", "video", "ai"].includes(k) ||
+      (k === "home" && user.role !== "admin"))
+  )
+    return campus.start(k);
   if (["video", "ai"].includes(k)) {
     area.innerHTML = "";
     $("#app").classList.remove("hide");
@@ -392,6 +448,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!e.target.dataset.form) return;
   const form = e.target,
     mode = form.dataset.form,
     values = Object.fromEntries(new FormData(form));

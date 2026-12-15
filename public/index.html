@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>FocusFlow AI 智慧學習平台</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/courses.css" />
   </head>
   <body>
     <div id="login"><p>正在載入平台…</p></div>
@@ -24,13 +25,26 @@
                 rows="3"
                 placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
               ></textarea>
-              <button id="addBtn">加入影片並建立索引</button>
+              <select id="chapterPick" hidden></select
+              ><button id="addBtn">加入影片並建立索引</button>
               <div class="sm" id="addMsg"></div>
             </div>
-            <div class="box"><select id="vsel"></select></div>
+            <div class="box">
+              <label>播放影片<select id="vsel"></select></label
+              ><label id="range" hidden
+                >搜尋及問答範圍<select id="scope">
+                  <option value="course">整門課程</option>
+                  <option value="video">目前影片</option>
+                </select></label
+              ><small id="model"></small>
+            </div>
             <div class="grid">
               <div>
                 <div class="box"><div id="player"></div></div>
+                <details class="box transcript" open>
+                  <summary>影片逐字稿</summary>
+                  <div id="transcript"></div>
+                </details>
               </div>
               <div>
                 <div class="box">
@@ -63,6 +77,8 @@
       </main>
     </div>
     <div role="status" hidden id="notice"></div>
+    <dialog id="editor"></dialog>
+    <script src="/courses.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

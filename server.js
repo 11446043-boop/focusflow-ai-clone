@@ -1,3 +1,11 @@
+import {
+  access,
+  videoList,
+  courses,
+  scopeVideos,
+  allowedVideos,
+  attachVideo,
+} from "./courses.js";
 import { accounts } from "./accounts.js";
 import express from "express";
 import jwt from "jsonwebtoken";
@@ -217,13 +225,16 @@ function tokens(s) {
     for (let i = 0; i < run.length - 1; i++) t.push(run.slice(i, i + 2));
   return t;
 }
-export async function search(v, q, k = 5) {
+export async function search(v, q, k = 5, cache = {}) {
   if (q.length > 2000) invalid("搜尋內容限兩千字");
   if (!q.trim()) invalid("請輸入搜尋內容");
   let scored;
   if (KEY && v.segments[0]?.embedding) {
     try {
-      const [qe] = await embedTexts([q], "RETRIEVAL_QUERY");
+      const [qe] = await (cache.embedding ??= embedTexts(
+        [q],
+        "RETRIEVAL_QUERY",
+      ));
       scored = db.nearest
         ? await db.nearest(v, qe, k)
         : v.segments.map((s) => ({ s, score: cos(qe, s.embedding) }));
@@ -262,8 +273,37 @@ export async function search(v, q, k = 5) {
 }
 
 // ---------- API ----------
-app.get("/api/videos", auth(), async (req, res) => res.json(await db.list()));
+if (db.transaction) {
+  async function courseQuery(req, res) {
+    const cid = req.params.id;
+    await access(db, req.user, cid);
+    const q = String(
+      req.method === "GET" ? (req.query.q ?? "") : (req.body?.question ?? ""),
+    ).trim();
+    if (!q || q.length > 2000) invalid("請輸入 1 至 2000 字");
+    const cache = {},
+      matches = [];
+    for (const video of await videoList(db, cid)) {
+      const v = await db.get(video.id);
+      const results = await search(v, q, 5, cache);
+      matches.push(
+        ...results.map((r) => ({ ...r, title: v.title, video: v.id })),
+      );
+    }
+    const sources = matches.sort((a, b) => b.score - a.score).slice(0, 5);
+    await access(db, req.user, cid);
+    if (req.method === "GET") return res.json({ results: sources });
+    return answerQuestion(res, q, sources, () => access(db, req.user, cid));
+  }
+  app.get("/api/courses/:id/search", auth(), courseQuery);
+  app.post("/api/courses/:id/ask", auth(), courseQuery);
+  courses(app, db, auth);
+}
+app.get("/api/videos", auth(), async (req, res) =>
+  res.json(await allowedVideos(db, req)),
+);
 app.get("/api/videos/:id", auth(), async (req, res) => {
+  await scopeVideos(db, req);
   const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   if (!v) return res.status(404).json({ error: "找不到影片" });
   res.json({
@@ -278,6 +318,7 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
     typeof (req.body.transcript ?? "") !== "string"
   )
     invalid("影片資料格式錯誤");
+  const cid = await scopeVideos(db, req, true);
   const id = extractId(req.body?.url || "");
   if (!id) return res.status(400).json({ error: "YouTube 連結格式不對" });
   if (await db.get(id)) return res.status(409).json({ error: "影片已存在" });
@@ -315,20 +356,38 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
       console.warn("語意索引暫時無法使用");
     }
   }
-  await db.put({ [id]: { id, title, segments } });
+  await db.put(
+    { [id]: { id, title, segments } },
+    cid
+      ? (c) => attachVideo(c, req.user, cid, id, req.body.chapter)
+      : (c) =>
+          c.query("INSERT INTO ff_audit(actor,action) VALUES ($1,$2)", [
+            req.user.id,
+            "匯入未分配影片 " + id,
+          ]),
+  );
   res.json({ id, title, segments: segments.length, semantic: embedded });
 });
 app.get("/api/videos/:id/search", auth(), async (req, res) => {
+  await scopeVideos(db, req);
   const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   if (!v) return res.status(404).json({ error: "找不到影片" });
   res.json({ results: await search(v, String(req.query.q || ""), 5) });
 });
 app.post("/api/videos/:id/ask", auth(), async (req, res) => {
+  await scopeVideos(db, req);
   const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   const q = String(req.body?.question || "").trim();
   if (!v) return res.status(404).json({ error: "找不到影片" });
   if (!q) return res.status(400).json({ error: "請輸入問題" });
-  const sources = await search(v, q, 5);
+  const sources = (await search(v, q, 5)).map((r) => ({
+    ...r,
+    video: v.id,
+    title: v.title,
+  }));
+  return answerQuestion(res, q, sources, () => scopeVideos(db, req));
+});
+async function answerQuestion(res, q, sources, recheck) {
   if (!sources.length) return res.json({ answer: "找不到相關片段", sources });
   let answer = "（未設定 GEMINI_API_KEY，以下僅顯示最相關的影片片段。）";
   if (KEY) {
@@ -336,7 +395,7 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
       const ctx = sources
         .map(
           (s) =>
-            `[${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, "0")}] ${s.text}`,
+            `${s.title} [${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, "0")}] ${s.text}`,
         )
         .join("\n");
       const prompt = `你是教學影片助理。只根據下列影片片段回答，並在引用處標註時間，例如 [03:25]。片段中沒有答案就直說找不到。請用臺灣繁體中文回答。\n\n${ctx}\n\n問題：${q}`;
@@ -350,8 +409,9 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
       answer = "AI 回答暫時失敗，請參考下方片段。";
     }
   }
+  await recheck();
   res.json({ answer, sources });
-});
+}
 
 app.use((req, res) => res.status(404).json({ error: "找不到資源" }));
 app.use((err, req, res, next) => {

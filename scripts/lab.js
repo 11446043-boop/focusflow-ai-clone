@@ -1,3 +1,4 @@
+import { fixtures } from "./course-fixtures.js";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
@@ -5,7 +6,7 @@ import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { register } from "../accounts.js";
 
-export async function lab() {
+export async function lab({ mockAI = false, beforeMigrate } = {}) {
   const engine = await PGlite.create({ extensions: { vector } });
   const socket = new PGLiteSocketServer({
     db: engine,
@@ -28,11 +29,14 @@ export async function lab() {
     DEMO_LOGIN: "true",
     DATABASE_URL: "postgres://postgres@" + socket.getServerConn() + "/postgres",
   });
+  if (mockAI) process.env.GEMINI_API_KEY = crypto.randomUUID();
   const { appServer, db } = await import("../server.js");
+  if (beforeMigrate) await beforeMigrate(db, engine);
   await db.migrate();
   const server = appServer.listen(0, "127.0.0.1");
   await once(server, "listening");
   return {
+    engine,
     appServer,
     db,
     url: "http://127.0.0.1:" + server.address().port,
@@ -54,6 +58,12 @@ if (
   const { db, url } = await lab();
   for (const [code, name, role] of [
     ["s01", "小晴", "student"],
+    ["s02", "小禾", "student"],
+    ["s03", "小宇", "student"],
+    ["s04", "小洋", "student"],
+    ["s05", "小葵", "student"],
+    ["s06", "小秋", "student"],
+    ["s07", "小羽", "student"],
     ["t01", "林老師", "teacher"],
     ["a01", "系統管理員", "admin"],
     ["t02", "周老師", "teacher"],
@@ -67,5 +77,6 @@ if (
   await db.query(
     "UPDATE ff_users SET role='teacher',review='approved' WHERE code='t01'",
   );
+  await fixtures(db);
   console.log("隔離測試站", url);
 }
