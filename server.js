@@ -1,3 +1,4 @@
+import {scripts} from "./scripts-api.js";
 import {record,insights} from "./insights.js";
 import {line} from "./line.js";
 import {media,subtitles} from "./media.js";
@@ -305,6 +306,7 @@ await record(db,req,cid,q,sources);
   courses(app, db, auth);
 line(app,db,auth,courseQuery);
 insights(app,db,auth,generate);
+scripts(app,db,auth,generate);
 media(app,db,auth,async segments=>{if(KEY)try{(await embedTexts(segments.map(s=>s.text),"RETRIEVAL_DOCUMENT")).forEach((e,i)=>segments[i].embedding=e)}catch{console.warn("改用關鍵字")}},bigJSON);
 }
 app.get("/api/videos", auth(), async (req, res) =>

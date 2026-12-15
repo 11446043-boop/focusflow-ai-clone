@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 7);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 8);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -381,4 +381,11 @@ test('問題分享、分群及教師隔離',async()=>{
  await call(student,path+'/ask',{question:'主鍵',share:true})
  await call('tea','insights/'+a,{},403)
  assert.equal((await call('two','insights/'+a,{advice:true})).list.length,1)
+})
+test('腳本授權、模擬分鏡與歷史版本',async()=>{
+ const p='scripts/'+b,v={op:'generate',duration:60,title:'練習'}
+ await call('stu',p,v,403)
+ assert.match((await call('two',p,v)).draft,/模擬/)
+ for(const body of ['甲','乙'])await call('two',p,{...v,op:'save',body})
+ assert.deepEqual((await call('two',p,{op:'list'})).map(v=>v.body),['乙','甲'])
 })

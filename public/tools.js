@@ -21,6 +21,7 @@ function bind(box,action){
 function extensions(panel,data,can){
  const id=data.course.id
 if(can)analytics(panel,id)
+if(can)screenplay(panel,id)
  if(can){
  const box=tool(panel,'上傳教學影片',`<label>影片名稱<input maxlength="149"></label><label>MP4 或 WebM，最多 16 MB<input type="file" accept="video/mp4,video/webm"></label><label>SRT 或 VTT 字幕<input type="file" accept=".srt,.vtt"></label><button class="solid">上傳並建立索引</button>`)
  bind(box,async()=>{
@@ -52,6 +53,25 @@ function analytics(panel,id){
  const a=document.createElement('a')
  const csv=[['教材','問題','次數'],...r.list.map(g=>[g.topic,g.question,g.count])].map(row=>row.map(x=>'"'+(/^[\s]*[=+@-]/.test(x)?"'":"")+String(x).replaceAll('"','""')+'"').join(',')).join('\r\n')
  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='提問統計.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ }
+ })
+}
+function screenplay(panel,id){
+ const box=tool(panel,'短影音腳本工作室','<label>主題<input maxlength="80"></label><label>目標長度<select><option value="30">30 秒</option><option value="60">60 秒</option><option value="90">90 秒</option></select></label><button class="solid">Gemini 產生分鏡</button><label>分鏡、旁白與字幕<textarea rows="8" maxlength="12000"></textarea></label><button class="solid">儲存新版本</button><button>載入歷史版本</button><div></div>')
+ const [title,duration,body]=box.querySelectorAll('input,select,textarea')
+ let versions=[]
+ bind(box,async b=>{
+ if(b.dataset.version){
+ const v=versions[b.dataset.version]
+ title.value=v.title;duration.value=v.duration;body.value=v.body;return
+ }
+ const op=b===box.children[2]?'generate':b===box.children[4]?'save':'list'
+ const r=await post('/scripts/'+id,{op,title:title.value,duration:+duration.value,body:body.value})
+ if(op==='generate')body.value=r.draft
+ if(op==='save')toast('已儲存版本 '+r.id)
+ if(op==='list'){
+ versions=r
+ box.lastChild.innerHTML=r.map((v,i)=>'<button data-version="'+i+'">#'+v.id+' '+esc(v.title)+' · '+when(v.created)+'</button>').join('')||'尚無版本'
  }
  })
 }
