@@ -2,7 +2,6 @@ const $ = (s) => document.querySelector(s);
 let token = null,
   user = null,
   player,
-  ytReady = false,
   curId = null;
 const esc = (s) =>
   String(s).replace(
@@ -30,167 +29,18 @@ async function api(p, o = {}) {
   if (r.status === 401 && user) {
     location.reload();
   }
-  if (!r.ok) throw new Error(d.error || r.statusText);
+  if (!r.ok) throw new Error(d.error || "請求失敗，請稍後再試");
   return d;
 }
-window.onYouTubeIframeAPIReady = () => {
-  ytReady = true;
-  if (curId) loadPlayer(curId);
-};
-function loadPlayer(id) {
-  if (!ytReady) {
-    return;
-  }
-  if (player && player.loadVideoById) {
-    player.cueVideoById(id);
-  } else {
-    player = new YT.Player("player", {
-      videoId: id,
-      width: "100%",
-      height: "100%",
-    });
-  }
-}
-function seek(t) {
-  if (player && player.seekTo) {
-    player.seekTo(t, true);
-    player.playVideo();
-  }
-}
-function hits(list) {
-  return (
-    list
-      .map(
-        (r) =>
-          `<div class="hit" data-time="${r.start}" data-video="${esc(r.video || curId)}">${r.title ? esc(r.title) + " · " : ""}<span class="t">▶ ${fmt(r.start)}–${fmt(r.end)}</span> <span class="sm">相關度 ${r.score}</span><div>${esc(r.text)}</div></div>`,
-      )
-      .join("") || '<div class="sm">沒有結果</div>'
-  );
-}
-async function loadList(sel) {
-  const source = campus.id;
-  const list = await api("/videos");
-  if (source !== campus.id) return;
-  const s = $("#vsel");
-  s.innerHTML = list.length
-    ? list
-        .map(
-          (v) =>
-            `<option value="${v.id}">${esc(v.title)}（${v.segments} 段）</option>`,
-        )
-        .join("")
-    : '<option value="">尚無影片，請教師先新增</option>';
-  if (sel) s.value = sel;
-  pick();
-}
-function pick() {
-  curId = $("#vsel").value || null;
-  $("#sres").innerHTML = $("#ares").innerHTML = $("#answer").textContent = "";
-  if (curId) loadPlayer(curId);
-  updateTranscript();
-}
-async function updateTranscript() {
-  const id = curId,
-    cid = campus.id,
-    box = $("#transcript");
-  box.textContent = "";
-  if (!id) return;
-  try {
-    const v = await api("/videos/" + id);
-    if (id !== curId || cid !== campus.id) return;
-    box.innerHTML = v.segments
-      .map(
-        (s) =>
-          `<button type="button" class="hit line" data-time="${s.start}" data-video="${esc(v.id)}"><span class="t">${fmt(s.start)}</span> ${esc(s.text)}</button>`,
-      )
-      .join("");
-  } catch (e) {
-    if (id === curId && cid === campus.id) box.textContent = e.message;
-  }
-}
-$("#vsel").onchange = pick;
-$("#addBtn").onclick = async () => {
-  const cid = campus.id;
-  $("#addMsg").textContent = "處理中，請稍候…";
-  try {
-    const d = await api("/videos", {
-      method: "POST",
-      body: JSON.stringify({
-        url: $("#ytUrl").value,
-        transcript: $("#manual").value,
-        chapter: $("#chapterPick").value,
-      }),
-    });
-    if (campus.id !== cid) return;
-    $("#addMsg").textContent =
-      `完成：${d.segments} 段，${d.semantic ? "已建立語意索引" : "僅關鍵字搜尋（語意索引未啟用）"}`;
-    await loadList(d.id);
-  } catch (e) {
-    $("#addMsg").textContent = e.message;
-  }
-};
-$("#sBtn").onclick = async () => {
-  const id = curId,
-    cid = campus.id,
-    route =
-      cid && $("#scope").value === "course"
-        ? "/courses/" + cid
-        : "/videos/" + id;
-  if (!id) return;
-  try {
-    const d = await api(
-      `${route}/search?q=` + encodeURIComponent($("#q").value),
-    );
-    if (curId === id && campus.id === cid)
-      $("#sres").innerHTML = hits(d.results);
-  } catch (e) {
-    if (curId === id && campus.id === cid) $("#sres").textContent = e.message;
-  }
-};
-$("#aBtn").onclick = async () => {
-  const id = curId,
-    cid = campus.id,
-    route =
-      cid && $("#scope").value === "course"
-        ? "/courses/" + cid
-        : "/videos/" + id;
-  if (!id) return;
-  $("#answer").textContent = "思考中…";
-  $("#ares").innerHTML = "";
-  try {
-    const d = await api(`${route}/ask`, {
-      method: "POST",
-      body: JSON.stringify({ question: $("#ask").value }),
-    });
-    if (curId !== id || campus.id !== cid) return;
-    $("#answer").textContent = d.answer;
-    $("#ares").innerHTML =
-      "<div class='sm' style='margin-top:8px'>引用片段（點擊回放）</div>" +
-      hits(d.sources);
-  } catch (e) {
-    if (curId === id && campus.id === cid) $("#answer").textContent = e.message;
-  }
-};
-document.addEventListener("click", (event) => {
-  const hit = event.target.closest(".hit");
-  if (hit) {
-    const v = hit.dataset.video,
-      t = Number(hit.dataset.time);
-    if (v !== curId && [...$("#vsel").options].some((o) => o.value === v)) {
-      $("#vsel").value = curId = v;
-      updateTranscript();
-      if (player?.loadVideoById) player.loadVideoById(v, t);
-      else loadPlayer(v);
-    } else if (v === curId) seek(t);
-  }
-});
+// YouTube 播放、seekTo 時間戳與逐字稿互動由 studio.js 管理。
 const icon = (id) =>
   `<svg aria-hidden="true"><use href="/icons.svg#${id}"/></svg>`;
-const brand = `<div class="brand"><i>${icon("layers")}</i><div>FocusFlow AI<small>智慧學習平台</small></div></div>`;
+const brand = `<div class="brand"><img src="/mark.svg" width="43" height="43" alt=""><div>FocusFlow AI<small>智慧學習平台</small></div></div>`;
 const roles = { student: "學生", teacher: "教師", admin: "管理員" };
 const post = (path, data = {}) =>
   api(path, { method: "POST", body: JSON.stringify(data) });
-let formal = false,
+let demo = false,
+  formal = false,
   reset = "",
   page = "home",
   timer;
@@ -201,13 +51,28 @@ function toast(message) {
   timer = setTimeout(() => ($("#notice").hidden = true), 4500);
 }
 function field(name, title, type = "text", value = "") {
-  return `<label>${title}<input name="${name}" type="${type}" required value="${esc(value)}" ${type === "password" ? 'maxlength="128" autocomplete="' + (name === "current" || title === "密碼" ? "current-password" : "new-password") + '"' : ""}></label>`;
+  const password = type === "password";
+  const attrs = password
+    ? 'maxlength="128" ' +
+      (name === "current" || title === "密碼"
+        ? 'autocomplete="current-password"'
+        : 'minlength="12" autocomplete="new-password"')
+    : name === "code"
+      ? 'pattern="[a-zA-Z0-9_\\-]{3,32}"'
+      : name === "login"
+        ? 'autocomplete="username"'
+        : "";
+  const input = `<input name="${name}" type="${type}" required value="${esc(value)}" ${attrs}>`;
+  return `<label>${title}${password ? `<span class="secret">${input}<button class="tool" type="button" data-reveal aria-label="顯示密碼">${icon("eye")}</button></span>` : input}</label>`;
 }
 const pw = field("password", "新密碼（12 至 128 個字元）", "password");
 const email = field("email", "電子郵件", "email");
 const button = (action, title, cls = "") =>
   `<button type="button" class="${cls}" data-go="${action}">${title}</button>`;
 function access(mode = "login", message = "") {
+  window.scrollTo(0, 0);
+  if (mode === "landing") return ux.landing();
+  $("#login").className = "gate";
   const signup = mode === "register",
     admin = mode === "admin",
     login = mode === "login" || admin;
@@ -235,8 +100,8 @@ function access(mode = "login", message = "") {
         ? email
         : pw;
   $("#login").innerHTML =
-    `<section class="intro">${brand}<div><span>F O C U S &nbsp; / &nbsp; F L O W</span><h1>專注學習，<br>探索每個關鍵時刻。</h1><p>搜尋影片、向 AI 提問，從引用片段回到課堂。</p></div></section>
- <section class="access"><div><h1>${title}</h1><p role="status" id="msg">${esc(message)}</p>
+    `<section class="intro"><button class="brandhome" data-go="landing" aria-label="返回首頁">${brand}</button><div><span>F O C U S &nbsp; / &nbsp; F L O W</span><h1>專注學習，<br>探索每個關鍵時刻。</h1><p>搜尋影片、向 AI 提問，從引用片段回到課堂。</p></div></section>
+ <section class="access"><div><div class="backrow">${button("landing", "← 返回首頁", "plain")}${ux.theme()}</div><h1>${title}</h1><p role="status" id="msg">${esc(message)}</p>
  ${
    mode === "off"
      ? "請先設定 PostgreSQL 或啟用私人示範模式。"
@@ -252,7 +117,7 @@ function access(mode = "login", message = "") {
 const items = {
   home: ["house", "首頁"],
   courses: ["book-open", "我的課程", "依課程整理教材"],
-  learn: ["history", "學習紀錄", "回顧個人學習歷程"],
+  learn: ["history", "進度與紀錄", "回顧個人學習歷程"],
   teach: ["book-open", "課程管理", "建立課程與章節"],
   roster: ["graduation-cap", "修課學生", "管理課程成員"],
   video: ["video", "教材與影片", "新增影片與逐字稿"],
@@ -271,7 +136,7 @@ const homes = {
 function menu() {
   if (!formal) return user.role === "student" ? ["ai"] : ["video", "ai"];
   return {
-    student: ["courses", "ai", "learn"],
+    student: ["courses", "video", "ai", "learn"],
     teacher: ["teach", "roster", "video", "ai"],
     admin: ["teach", "users", "review", "audit", "video", "ai"],
   }[user.role];
@@ -285,7 +150,7 @@ function nav(k, card = false) {
       : k === "ai" && user.role === "teacher"
         ? "AI 教學工具"
         : label;
-  return `<button data-go="${k}" class="${card ? "card" : "nav"} ${!card && k === page ? "selected" : ""}" ${soon ? "disabled" : ""}><i>${icon(glyph)}</i><div>${title}${card ? `<small>${subtitle}</small>` : ""}</div>${soon ? "<em>開發中</em>" : card ? icon("arrow-up-right") : ""}</button>`;
+  return `<button aria-label="${title}${soon ? " 開發中" : ""}" title="${title}" data-go="${k}" class="${card ? "card" : "nav"} ${!card && k === page ? "selected" : ""}" ${soon ? "disabled" : ""}><i>${icon(glyph)}</i><div>${title}${card ? `<small>${subtitle}</small>` : ""}</div>${soon ? "<em>開發中</em>" : card ? icon("arrow-up-right") : ""}</button>`;
 }
 function shell() {
   const avatar = `<b class="avatar">${esc(Array.from(user.name)[0])}</b>`;
@@ -294,47 +159,34 @@ function shell() {
   $("#shell").hidden = false;
   $("#side").innerHTML =
     brand +
+    button("dismiss", "關閉選單", "mobile dismiss") +
     `<small>工作空間</small>` +
     ["home", ...menu()].map((k) => nav(k)).join("") +
     `<div class="bottom">${formal ? nav("profile") : ""}${button("logout", icon("log-out") + "登出", "nav")}</div>`;
   $("header").innerHTML =
     button("menu", icon("menu") + "選單", "mobile") +
-    `<strong>${page === "home" ? homes[user.role] : items[page][1]}</strong><details><summary>${avatar}<div>${esc(user.name)}<small>${formal ? "" : "示範 · "}${roles[user.role]}</small></div>${icon("chevron-down")}</summary><div class="pop">${formal ? button("profile", "個人中心") : ""}${button("logout", "登出")}</div></details>`;
+    `<button data-collapse aria-label="收合或展開側欄" class="tool collapse">${icon("panel-left")}</button>` +
+    `<strong>${page === "home" ? homes[user.role] : items[page][1]}</strong>${ux.theme()}<details><summary>${avatar}<div>${esc(user.name)}<small>${formal ? "" : "示範 · "}${roles[user.role]}</small></div>${icon("chevron-down")}</summary><div class="pop">${formal ? button("profile", "個人中心") : ""}${button("logout", "登出")}</div></details>`;
 }
 const when = (d) =>
   new Date(d).toLocaleString("zh-TW", {
     timeZone: "Asia/Taipei",
     hour12: false,
   });
-function rows(users) {
-  return (
-    users
-      .map((u) => {
-        const controls =
-          u.role === "admin"
-            ? []
-            : [
-                ...(u.review === "pending"
-                  ? ["approve", "reject"]
-                  : [u.role === "teacher" ? "student" : "teacher"]),
-                u.active ? "disable" : "enable",
-              ];
-        return `<div class="entry"><b class="avatar">${esc(Array.from(u.name)[0])}</b><div class="grow"><b>${esc(u.name)} · ${esc(u.code)}</b><small>${esc(u.email)}</small></div><span>${!u.active ? "已停用" : u.review === "pending" ? "教師待審" : u.review === "rejected" ? "申請退回" : roles[u.role]}</span><div>${controls.map((a) => button("op:" + a + ":" + u.id, { approve: "核准", reject: "退回", student: "改為學生", teacher: "授予教師資格", disable: "停用", enable: "啟用" }[a], "minor")).join("")}</div></div>`;
-      })
-      .join("") || "<p>目前沒有待審核的申請。</p>"
-  );
-}
 async function show(k) {
+  $("#notice").hidden = true;
   campus.id = null;
   campus.epoch++;
-  player?.pauseVideo?.();
+  studio.close();
   page = k;
   $("#side").classList.remove("open");
   $("#shade").hidden = true;
   shell();
+  ux.hideSide();
+  window.scrollTo(0, 0);
   const area = $("#page");
   $("#app").classList.add("hide");
-  area.innerHTML = '<p class="busy">載入中…</p>';
+  area.innerHTML = ux.skeleton;
   if (
     formal &&
     (["courses", "teach", "roster", "video", "ai"].includes(k) ||
@@ -348,12 +200,7 @@ async function show(k) {
       "hide",
       user.role === "student" || k === "ai",
     );
-    if (!document.querySelector("script[data-yt]")) {
-      const script = document.createElement("script");
-      script.dataset.yt = "1";
-      script.src = "https://www.youtube.com/iframe_api";
-      document.body.append(script);
-    }
+    studio.init();
     return loadList();
   }
   if (k === "profile") {
@@ -377,10 +224,9 @@ async function show(k) {
   const admin = formal && user.role === "admin";
   const list = await api(admin ? "/admin/users" : "/videos");
   if (page !== k) return;
-  const pending = list.filter((u) => u.review === "pending");
-  if (k === "users" || k === "review") {
-    area.innerHTML =
-      '<div class="box">' + rows(k === "review" ? pending : list) + "</div>";
+  if (admin) {
+    const all = k === "home" ? (await api("/courses")).list : [];
+    if (page === k) ux.adminView(list, k, all);
     return;
   }
   const first = menu()[0];
@@ -400,7 +246,7 @@ async function show(k) {
    .slice(0, user.role === "teacher" ? 4 : 3)
    .map((m) => nav(m, true))
    .join("")}</div>
- ${admin ? `<h2>教師申請 <em>${pending.length} 筆待審</em></h2><div class="box">${rows(pending.slice(0, 3))}</div>` : `<h2>教學影片 <em>${list.length} 部</em></h2><div class="box">${list.length ? list.map((v) => button("watch:" + v.id, icon("play") + esc(v.title) + " · " + v.segments + " 個片段", "entry")).join("") : `<div class="empty">${icon("video")}<div><b>尚無教學影片</b><small>${user.role === "student" ? "教師加入影片後，即可搜尋字幕與提問。" : "從「教材與影片」加入第一部 YouTube 影片。"}</small></div></div>`}</div>`}`;
+ <h2>教學影片 <em>${list.length} 部</em></h2><div class="box">${list.length ? list.map((v) => button("watch:" + v.id, icon("play") + esc(v.title) + " · " + v.segments + " 個片段", "entry")).join("") : `<div class="empty">${icon("video")}<div><b>尚無教學影片</b><small>${user.role === "student" ? "教師加入影片後，即可搜尋字幕與提問。" : "從「教材與影片」加入第一部 YouTube 影片。"}</small></div></div>`}</div>`;
 }
 document.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-go]");
@@ -411,7 +257,15 @@ document.addEventListener("click", async (e) => {
   if (!btn) return;
   const [action, op, id] = btn.dataset.go.split(":");
   try {
+    if (action === "dismiss") {
+      ux.hideSide();
+      $(".mobile").focus();
+      return;
+    }
     if (action === "menu") {
+      $("main").inert = true;
+      $("#side").inert = false;
+      $(".dismiss").focus();
       $("#side").classList.add("open");
       $("#shade").hidden = false;
       return;
@@ -429,11 +283,15 @@ document.addEventListener("click", async (e) => {
     }
     if (!user) return access(action);
     if (action === "op") {
-      if (!confirm("確定要「" + btn.textContent + "」？此帳號將需要重新登入。"))
+      if (
+        !(await ux.confirmChange(
+          "確定要「" + btn.textContent + "」？此帳號將需要重新登入。",
+        ))
+      )
         return;
       await post("/admin/users/" + id, { action: op });
-      toast("已更新帳號");
-      return await show(page);
+      await show(page);
+      return toast("已更新帳號");
     }
     if (action === "watch") {
       await show("ai");
@@ -447,12 +305,14 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("submit", async (e) => {
+  if (e.target.method === "dialog") return;
   e.preventDefault();
   if (!e.target.dataset.form) return;
   const form = e.target,
     mode = form.dataset.form,
     values = Object.fromEntries(new FormData(form));
   const submit = form.querySelector("button.primary");
+  if (submit.disabled) return;
   submit.disabled = true;
   submit.classList.add("busy");
   try {
@@ -499,7 +359,8 @@ document.addEventListener("submit", async (e) => {
 (async () => {
   const info = await api("/demo-users");
   formal = info.formal;
-  if (!formal) return access(info.enabled ? "demo" : "off");
+  demo = info.enabled;
+  if (!formal) return access("landing");
   if (location.hash.startsWith("#reset=")) {
     reset = location.hash.slice(7);
     history.replaceState(null, "", "/");
@@ -508,7 +369,11 @@ document.addEventListener("submit", async (e) => {
   try {
     user = await api("/me");
   } catch {
-    return access();
+    return access("landing");
   }
   await show("home");
-})().catch((e) => toast(e.message));
+})().catch((e) => ux.fault(e.message));
+function seek(seconds) {
+  player?.seekTo(seconds, true);
+  player?.playVideo?.();
+}

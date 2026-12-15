@@ -35,13 +35,8 @@ const campus = (() => {
   function reset() {
     state.epoch++;
     $("#app").classList.add("hide");
-    player?.destroy?.();
-    player = null;
-    curId = null;
-    for (const id of ["vsel", "transcript", "sres", "ares", "answer"])
-      document.getElementById(id).replaceChildren();
-    $("#q").value = $("#ask").value = "";
-    target().innerHTML = '<p class="busy">載入課程中…</p>';
+    studio.close();
+    target().innerHTML = ux.skeleton;
   }
   async function start(k) {
     mode = k;
@@ -61,7 +56,7 @@ const campus = (() => {
       {
         ai: "選擇課程，搜尋逐字稿或針對教材提問。",
         roster: "選擇課程，檢視名單及加入申請。",
-        video: "選擇課程，管理教材及章節。",
+        video: "選擇課程，開啟教學影片與逐字稿。",
       }[k] ||
       (staff()
         ? "管理課程內容、公告與修課名單。"
@@ -79,19 +74,20 @@ const campus = (() => {
             list.filter((c) => c.published && !c.archived).length,
           ],
           ["users", "修課人次", total("students")],
-          ["video", "教材關聯", total("videos")],
+          ["video", "教材影片", total("videos")],
         ]
       : [];
     const facet = (key) =>
       [...new Set(list.map((c) => c[key]))].map((s) => opt(s, s)).join("");
     target().innerHTML = `<div class="camp">
+${k === "home" ? `<section class="welcome"><small>${homes[user.role]}</small><h1>你好，${esc(user.name)}</h1><p>${staff() ? "從課程概覽發布公告，或直接管理教材與學生。" : "學習進度與觀看紀錄開發中"}</p><div class="actions">${(staff() ? ["roster", "video", "ai"] : ["ai", "video", "profile"]).map((x) => button(x, icon(items[x][0]) + items[x][1])).join("")}</div></section>` : ""}
  <div class="spread"><div><h1>${heading}</h1><p>${note}</p></div>${staff() ? action("new", icon("plus") + "新增課程", "solid") : action("join", icon("plus") + "加入課程", "solid")}</div>
  ${stats.length ? '<div class="metrics">' + stats.map(([ic, l, v]) => `<div><i>${icon(ic)}</i><div><small>${l}</small><b>${v}</b></div></div>`).join("") + "</div>" : ""}
  ${admin() && legacy.length ? action("legacy", "未分配教材 · " + legacy.length + " 部　管理指派") : ""}
  <div class="tools"><input id="filter" aria-label="搜尋課程" placeholder="搜尋課程名稱、代碼或教師"><select id="category" aria-label="分類"><option value="">所有分類</option>${facet("category")}</select>
  <select id="term" aria-label="學期"><option value="">所有學期</option>${[...new Set(list.map((c) => c.year + " · " + c.term))].map((s) => opt(s, s)).join("")}</select>
  ${staff() ? '<select id="status" aria-label="狀態"><option value="">全部狀態</option><option>已發布</option><option>草稿</option><option>已封存</option></select>' : ""}</div>
- <div id="catalog"></div></div>`;
+ <div id="catalog"></div>${k === "home" && !staff() ? `<h2>最新課程公告</h2><div class="box">${data.announcements.map((a) => action("open:" + a.course, `<b>${esc(list.find((c) => c.id === a.course)?.name || "")}</b> ${esc(a.title)} <small>${when(a.posted)}</small>`, "entry")).join("") || "尚無公告"}</div>` : ""}</div>`;
     $(".tools").oninput = filter;
     filter();
   }
@@ -111,7 +107,7 @@ const campus = (() => {
       ? `<div class="catalog">${selected
           .map(
             (c) => `<article>
- <div class="cover ${c.cover}"><span>${esc(c.code)}</span>${staff() ? badge(c) : ""}</div>
+ <div class="cover ${c.cover}">${photo(c)}<span>${esc(c.code)}</span>${badge(c)}</div>
  <div class="info"><small>${esc(c.category)}　·　${c.year} 學年度 ${esc(c.term)}</small>
  <h2>${esc(c.name)}</h2><p>${icon("user-round")}${esc(c.instructor)}</p><p>${icon("clock")}${esc(c.schedule)} · ${esc(c.location)}</p>
  <footer><small>${staff() ? c.students + " 位學生" : c.videos + " 部影片"}</small>${action("open:" + c.id, (mode === "roster" ? "管理名單" : mode === "ai" ? "開始提問" : "進入課程") + icon("arrow-right"), "plain")}</footer></div></article>`,
@@ -168,24 +164,12 @@ const campus = (() => {
       panel.innerHTML = `<div class="spread"><p>僅搜尋本課程已授權的影片與逐字稿。</p>${can && data.videos.length ? action("assign", "設定影片章節") : ""}</div>`;
       $("#app").classList.remove("hide");
       $("#adminBox").classList.toggle("hide", !can);
-      $("#chapterPick").hidden = false;
+
       $("#chapterPick").innerHTML = chapterOptions();
       $("#manual").value = $("#ytUrl").value = $("#addMsg").textContent = "";
-      $("#range").hidden = false;
+
       $("#scope").value = "course";
-      $("#model").textContent = data.ai
-        ? "已設定 Gemini。若無語意索引，將使用關鍵字搜尋。"
-        : "未設定 Gemini，僅提供關鍵字搜尋及相關片段。";
-      if (!document.querySelector("script[data-yt]")) {
-        const s = document.createElement("script");
-        s.dataset.yt = "1";
-        s.src = "https://www.youtube.com/iframe_api";
-        document.body.append(s);
-      }
-      if (!data.videos.length && player) {
-        player.destroy?.();
-        player = null;
-      }
+      studio.init(data);
       return loadList();
     }
     const clip = (v) =>
@@ -205,7 +189,7 @@ const campus = (() => {
    .map(clip)
    .join("")}
  ${!data.chapters.length && !data.videos.length ? "<p>尚無章節或影片</p>" : ""}</div>
- <div><div class="box"><div class="cover ${c.cover}"><span>${esc(c.category)}</span></div><h3>課程介紹</h3><p class="prose">${esc(c.description)}</p><p>${icon("clock")} ${esc(c.schedule)}　·　${esc(c.location)}</p></div>
+ <div><div class="box"><div class="cover ${c.cover}">${photo(c)}<span>${esc(c.category)}</span></div><h3>課程介紹</h3><p class="prose">${esc(c.description)}</p><p>${icon("clock")} ${esc(c.schedule)}　·　${esc(c.location)}</p></div>
  <div class="box"><div class="spread"><h3>課程公告</h3>${can ? action("announce", "新增公告") : ""}</div>${data.announcements.map((a) => `<div class="chapter"><b>${esc(a.title)}</b> ${can ? action("announce:" + a.id, "編輯", "plain") : ""}<small>${when(a.posted)}</small><p class="prose">${esc(a.body)}</p></div>`).join("") || "<p>目前沒有公告。</p>"}</div></div></div>`;
   }
   function members(can) {
@@ -240,6 +224,7 @@ const campus = (() => {
       e.stopPropagation();
       if (!save) return;
       const submit = form.querySelector(".primary");
+      if (submit.disabled) return;
       submit.disabled = true;
       submit.classList.add("busy");
       try {
@@ -252,6 +237,33 @@ const campus = (() => {
         submit.classList.remove("busy");
       }
     };
+  }
+  const photo = (c) =>
+    c.cover === "custom"
+      ? `<img loading="lazy" class="usercover" alt="" src="/api/courses/${c.id}/cover">`
+      : "";
+  async function readPhoto(file) {
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+      file.size > 1048576
+    )
+      throw Error("請選擇 1 MB 以內的 JPEG、PNG 或 WebP");
+    const reader = new FileReader();
+    const src = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(Error("讀取失敗"));
+      reader.readAsDataURL(file);
+    });
+    const img = new Image();
+    img.src = src;
+    try {
+      await img.decode();
+    } catch {
+      throw Error("圖片無法解碼");
+    }
+    if (img.naturalWidth * img.naturalHeight > 16000000)
+      throw Error("請選擇 1600 萬畫素以內的圖片");
+    return src;
   }
   function edit(c = {}) {
     modal(
@@ -268,9 +280,13 @@ const campus = (() => {
      ([key, label]) =>
        `<label><div class="cover ${key}"></div><input type="radio" name="cover" value="${key}" ${key === (c.cover || "orbit") ? "checked" : ""}>${label}</label>`,
    )
-   .join("")}</div></div>
+   .join(
+     "",
+   )}</div><label><input id="custom" type="radio" name="cover" value="custom" ${c.cover === "custom" ? "checked" : ""}> 自訂圖片</label><input id="upload" aria-label="自訂封面" type="file" accept="image/jpeg,image/png,image/webp"><small>JPEG、PNG 或 WebP，最大 1 MB、1600 萬畫素。置中裁切至 960 × 420。</small><div id="preview">${photo(c)}</div></div>
  ${select("published", "發布狀態", opt("draft", "草稿") + opt("published", "已發布", c.published ? "published" : ""))}</div>`,
       async (data) => {
+        if (data.cover === "custom" && $("#upload").files.length)
+          data.image = await readPhoto($("#upload").files[0]);
         const result = await post(c.id ? root() + "/edit" : "/courses", {
           ...data,
           published: data.published === "published",
@@ -280,6 +296,24 @@ const campus = (() => {
         await open(result.id);
       },
     );
+    const picker = $("#upload"),
+      preview = $("#preview"),
+      warning = dialog().querySelector(".warning");
+    picker.onchange = async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      $("#custom").checked = true;
+      preview.replaceChildren();
+      warning.textContent = "";
+      try {
+        const image = new Image();
+        image.src = await readPhoto(file);
+        image.alt = "封面預覽";
+        if (file === picker.files[0]) preview.replaceChildren(image);
+      } catch (err) {
+        warning.textContent = err.message;
+      }
+    };
   }
   async function apply(op, data) {
     const currentId = state.id;
@@ -463,7 +497,12 @@ const campus = (() => {
           ].includes(cmd)
         )
           return;
-        if (confirm("確認執行這項變更？")) await apply(cmd, { student: id });
+        if (
+          await ux.confirmChange(
+            "確認變更課程狀態或修課資格？變更後會立即更新存取權限。",
+          )
+        )
+          await apply(cmd, { student: id });
     }
   }
   document.addEventListener("click", async (e) => {

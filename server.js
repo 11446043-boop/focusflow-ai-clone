@@ -302,6 +302,12 @@ if (db.transaction) {
 app.get("/api/videos", auth(), async (req, res) =>
   res.json(await allowedVideos(db, req)),
 );
+app.get("/api/videos/:id/sample", auth(), async (req, res) => {
+  await scopeVideos(db, req);
+  const file = app.locals.samples?.get(req.params.id);
+  if (!file) return res.status(404).end();
+  res.sendFile(file, { cacheControl: false });
+});
 app.get("/api/videos/:id", auth(), async (req, res) => {
   await scopeVideos(db, req);
   const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
@@ -309,6 +315,8 @@ app.get("/api/videos/:id", auth(), async (req, res) => {
   res.json({
     id: v.id,
     title: v.title,
+    sample: Boolean(app.locals.samples?.has(v.id)),
+    description: v.description || "",
     segments: v.segments.map(({ embedding, ...s }) => s),
   });
 });
@@ -389,7 +397,8 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
 });
 async function answerQuestion(res, q, sources, recheck) {
   if (!sources.length) return res.json({ answer: "找不到相關片段", sources });
-  let answer = "（未設定 GEMINI_API_KEY，以下僅顯示最相關的影片片段。）";
+  let generated = false;
+  let answer = "以下是與問題相關的教材原文。";
   if (KEY) {
     try {
       const ctx = sources
@@ -405,14 +414,26 @@ async function answerQuestion(res, q, sources, recheck) {
       answer =
         d.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ||
         "沒有產生回答。";
+      generated = Boolean(
+        d.candidates?.[0]?.content?.parts?.some((p) => p.text),
+      );
     } catch (e) {
       answer = "AI 回答暫時失敗，請參考下方片段。";
     }
   }
   await recheck();
-  res.json({ answer, sources });
+  res.json({ answer, sources, generated });
 }
 
+app.use((req, res, next) => {
+  if (
+    req.method === "GET" &&
+    !req.path.startsWith("/api/") &&
+    req.accepts("html")
+  )
+    return res.status(404).sendFile("404.html", { root: "public" });
+  next();
+});
 app.use((req, res) => res.status(404).json({ error: "找不到資源" }));
 app.use((err, req, res, next) => {
   const status = [400, 401, 403, 409, 413, 503].includes(err.status)

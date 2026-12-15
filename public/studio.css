@@ -1,0 +1,269 @@
+.learning #content {
+  padding: 14px 2%;
+  max-width: 1720px;
+}
+.learning .camp > .spread {
+  margin: 0;
+}
+.learning .camp > .spread p,
+.learning #panel p {
+  display: none;
+}
+.learning .camp h1 {
+  font-size: 22px;
+}
+.learning .ctabs {
+  margin: 10px 0 16px;
+}
+.learning header {
+  height: 64px;
+}
+.studio {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.68fr) minmax(0, 1.85fr) minmax(
+      286px,
+      1fr
+    );
+  gap: 16px;
+  align-items: start;
+  animation: fade 0.3s;
+}
+.studio > section {
+  border: 1px solid var(--border);
+  background: var(--paper);
+  border-radius: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  box-shadow: 0 6px 28px #13215708;
+}
+#app .pad {
+  padding: 18px;
+}
+#app h2 {
+  font-size: 18px;
+  margin: 0;
+}
+#app h3 {
+  font-size: 15px;
+  margin: 18px 0 8px;
+}
+#app :is(small, p) {
+  color: var(--muted);
+  font-size: 13px;
+}
+#app p {
+  margin: 6px 0 12px;
+  white-space: pre-line;
+}
+#app button {
+  font-size: 14px;
+  padding: 11px;
+  margin: 0;
+  background: #5446d9;
+}
+#app button:hover {
+  background: #4334ac;
+}
+#app :is(.line, .cite, [data-clip], [data-suggestion], [data-pane]) {
+  background: transparent;
+  color: inherit;
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+#app :is(.line, .cite, [data-clip], [data-suggestion], [data-pane]):hover,
+#app [aria-current="true"],
+#app [aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+#playlist button svg {
+  margin-left: auto;
+  width: 16px;
+}
+#playlist button {
+  padding-inline: 6px;
+  font-weight: 500;
+}
+#adminBox {
+  margin-top: 20px;
+}
+#adminBox summary {
+  color: var(--accent);
+  font-size: 14px;
+}
+.screen {
+  aspect-ratio: 16/9;
+  background: #09122b;
+  position: relative;
+}
+.screen > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+#emptyPlayer {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: white;
+}
+#emptyPlayer img {
+  width: 170px;
+}
+#app .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+#app .row input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+#app .row button {
+  padding: 12px 15px;
+}
+#app .line {
+  align-items: baseline;
+  font-weight: 400;
+}
+#app time {
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#sres,
+#transcript,
+#chat,
+.lessons {
+  overflow-y: auto;
+  max-height: 42vh;
+}
+#app .lessons {
+  max-height: 80vh;
+  overflow: auto;
+}
+#app mark {
+  background: #ffe68b;
+  color: #281c50;
+  border-radius: 4px;
+}
+.tutor {
+  height: clamp(590px, 75vh, 900px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.assistantTitle {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#range {
+  font-size: 13px;
+}
+#scope {
+  margin-bottom: 0;
+  font-weight: 400;
+}
+#chat {
+  flex: 1;
+  max-height: none;
+  font-size: 14px;
+}
+.reply,
+.question {
+  padding: 14px;
+  background: var(--bg);
+  border-radius: 15px 15px 15px 3px;
+  margin: 0 0 15px;
+}
+.question {
+  background: #5446d9;
+  color: white;
+  width: fit-content;
+  margin-left: auto;
+  border-radius: 14px 14px 2px 14px;
+}
+#app .cite {
+  display: grid;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  margin: 6px 0;
+}
+#app .cite strong {
+  color: var(--accent);
+}
+.cite svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+#app [data-suggestion] {
+  color: var(--accent);
+  font-size: 13px;
+  border: 1px solid var(--border);
+  margin-top: 5px;
+  padding: 8px 12px;
+}
+#app #askForm {
+  margin: 0;
+}
+.paneTabs {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .learning #content {
+    padding: 12px 4%;
+  }
+  .studio {
+    display: block;
+  }
+  .paneTabs {
+    display: flex;
+    margin: 8px 0 14px;
+    background: var(--paper);
+    border-radius: 12px;
+  }
+  #app .paneTabs button {
+    justify-content: center;
+    width: auto;
+    flex: auto;
+    white-space: nowrap;
+    padding: 11px 6px;
+  }
+  #app:not([data-pane="watch"]) .watch,
+  #app:not([data-pane="lessons"]) .lessons,
+  #app:not([data-pane="tutor"]) .tutor {
+    display: none;
+  }
+  #app .tutor {
+    height: max(600px, 82dvh);
+  }
+}
+@media (max-width: 500px) {
+  #app .pad {
+    padding: 13px;
+  }
+  .learning .ctabs button {
+    padding: 8px;
+  }
+  .learning .camp > .spread h1 {
+    font-size: 20px;
+  }
+}
+#app .line {
+  display: flex;
+  gap: 12px;
+}
+#app .line time {
+  flex: none;
+}

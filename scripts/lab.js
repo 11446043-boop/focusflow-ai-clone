@@ -1,3 +1,4 @@
+import { addLessons } from "./lessons.js";
 import { fixtures } from "./course-fixtures.js";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
@@ -55,7 +56,7 @@ if (
   const password = process.env.LAB_PASSWORD;
   if (!password || password.length < 12)
     throw Error("請設定獨立的 LAB_PASSWORD，至少 12 個字元");
-  const { db, url } = await lab();
+  const { db, url, appServer } = await lab();
   for (const [code, name, role] of [
     ["s01", "小晴", "student"],
     ["s02", "小禾", "student"],
@@ -78,5 +79,6 @@ if (
     "UPDATE ff_users SET role='teacher',review='approved' WHERE code='t01'",
   );
   await fixtures(db);
+  await addLessons(db, appServer);
   console.log("隔離測試站", url);
 }

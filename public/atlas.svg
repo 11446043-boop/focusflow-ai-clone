@@ -1,0 +1,32 @@
+<svg viewBox="0 0 640 518" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="page" x2=".9" y2=".5"><stop stop-color="#d4f5ff"/><stop offset=".48" stop-color="#a5b9ff"/><stop offset="1" stop-color="#7866fa"/></linearGradient>
+<linearGradient id="base" x2=".8" y2="1"><stop stop-color="#518eff"/><stop offset=".7" stop-color="#4931c6"/><stop offset="1" stop-color="#a589ff"/></linearGradient>
+<linearGradient id="beam" x2="0" y2="1"><stop stop-color="#8edfff" stop-opacity="0"/><stop offset="1" stop-color="#99ffff" stop-opacity=".88"/></linearGradient>
+<linearGradient id="glass" x2="1" y2=".85"><stop stop-color="#87f6ff" stop-opacity=".88"/><stop offset=".45" stop-color="#6464fe"/><stop offset="1" stop-color="#421bb8"/></linearGradient>
+<radialGradient id="aura"><stop stop-color="#5cb7ff" stop-opacity=".85"/><stop offset=".48" stop-color="#6653ef" stop-opacity=".43"/><stop offset="1" stop-color="#684aff" stop-opacity="0"/></radialGradient>
+<path id="star" fill="#b1faff" d="M0-13Q1-1 12 0 1 1 0 13-1 1-12 0-1-1 0-13"/>
+<g id="half">
+<path d="M319 471L62 348Q48 342 58 333L224 232 320 275Z" fill="url(#base)" stroke="#9ab8ff" stroke-width="2"/>
+<path d="M320 453 77 337 80 310 228 231 320 304Z" fill="#6171e5"/>
+<path d="M319 446 77 330M319 438 77 322" stroke="#abcdff" stroke-width="2"/>
+<path d="M320 433 77 315Q159 242 236 226L320 272Z" fill="url(#page)" stroke="#fafbff" stroke-width="2"/>
+<path d="M320 429Q241 348 85 291Q162 225 232 209L320 250Z" fill="url(#page)" stroke="#e5fbff" stroke-width="3"/>
+<path d="M320 427Q240 318 111 260L244 197Q292 209 320 245Z" fill="url(#page)" stroke="white" stroke-width="3"/>
+<path d="M148 259Q225 294 277 355M166 250Q234 280 277 328M186 242Q235 261 263 292" stroke="#6062cb" stroke-width="4" opacity=".45" stroke-linecap="round"/>
+</g>
+</defs>
+<ellipse cx="321" cy="269" rx="312" ry="254" fill="url(#aura)"/>
+<g stroke="#b3c8ff" opacity=".4"><ellipse cx="320" cy="325" rx="306" ry="156" stroke-dasharray="3 8"/><ellipse cx="320" cy="314" rx="285" ry="152"/><circle cx="320" cy="188" r="152" stroke-dasharray="2 9"/><circle cx="320" cy="188" r="125"/></g>
+<use href="#half"/><use href="#half" transform="translate(640) scale(-1 1)"/>
+<path fill="url(#beam)" d="m166 87 154 336L475 87Z"/>
+<g transform="translate(229 68) rotate(-9 90 90)">
+<rect x="0" y="14" width="182" height="182" rx="52" fill="#3c36a9" stroke="#9881ff" stroke-width="3"/>
+<rect width="182" height="182" rx="52" fill="url(#glass)" stroke="#b6eaff" stroke-width="3"/>
+<rect x="9" y="9" width="164" height="164" rx="44" stroke="#e8edff" opacity=".4"/>
+<path fill="#faffff" d="M70 54Q65 51 64 60v62q0 10 9 6l55-31q9-6 0-12Z"/>
+</g>
+<ellipse cx="320" cy="177" rx="258" ry="75" transform="rotate(-18 320 177)" stroke="#99e9ff" stroke-dasharray="462 400" stroke-width="1.7"/>
+<g fill="#9bf7ff"><circle cx="126" cy="280" r="7"/><circle cx="505" cy="74" r="6"/><circle cx="433" cy="236" r="5"/></g>
+<use href="#star" x="120" y="153"/><use href="#star" x="420" y="46"/><use href="#star" x="489" y="170"/><use href="#star" x="203" y="202"/><use href="#star" x="540" y="398"/>
+</svg>

@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 3);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 4);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -220,6 +220,44 @@ test("封存、草稿隱藏、恢復後教材及修課資料完整", async () =>
   await call("stu", path, undefined, 403);
   await call("tea", path + "/edit", draft);
 });
+test("封面驗證、轉碼、讀寫權限、還原預設與公告隔離", async () => {
+  const { default: sharp } = await import("sharp");
+  const bytes = await sharp({
+    create: { width: 80, height: 40, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  const body = {
+    ...draft,
+    cover: "custom",
+    image: "data:image/png;base64," + bytes.toString("base64"),
+  };
+  for (const image of [
+    "data:image/png;base64,AAAA",
+    body.image.replace("png", "jpeg"),
+    "data:image/png;base64," + Buffer.alloc(1048577).toString("base64"),
+  ])
+    await call("tea", path + "/edit", { ...body, image }, 400);
+  await call("two", path + "/edit", body, 403);
+  await call("tea", path + "/edit", body);
+  const read = (who) =>
+    fetchLocal(url + "/api/" + path + "/cover", {
+      headers: { cookie: people[who].cookie },
+    });
+  assert.equal((await read("xyz")).status, 403);
+  const result = await read("stu");
+  assert.equal(result.status, 200);
+  const meta = await sharp(Buffer.from(await result.arrayBuffer())).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 960, 420]);
+  assert.ok(
+    (await call("stu", "courses")).announcements.some((x) => x.course === a),
+  );
+  assert.ok(
+    !(await call("xyz", "courses")).announcements.some((x) => x.course === a),
+  );
+  await call("tea", path + "/edit", draft);
+  assert.equal((await read("stu")).status, 404);
+});
 test("移除後撤銷教材及 AI 存取，保留正式帳號，重新申請與審核", async () => {
   const student = people.stu.id;
   await call("tea", path + "/remove", { student });
@@ -289,6 +327,7 @@ test("完整隔離庫快照還原後驗證課程、選課、舊教材與向量",
   try {
     for (const table of [
       "ff_courses",
+      "ff_course_covers",
       "ff_users",
       "ff_migrations",
       "ff_audit",

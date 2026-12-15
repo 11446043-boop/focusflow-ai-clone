@@ -3,74 +3,107 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/mark.svg" />
+    <script src="/theme.js"></script>
     <title>FocusFlow AI 智慧學習平台</title>
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/courses.css" />
+    <link rel="stylesheet" href="/design.css" />
+    <link rel="stylesheet" href="/studio.css" />
   </head>
   <body>
+    <a class="skip" href="#content">跳至主要內容</a>
     <div id="login"><p>正在載入平台…</p></div>
     <div id="shell" hidden>
-      <aside id="side"></aside>
+      <aside id="side" aria-label="工作空間導覽"></aside>
       <div id="shade" hidden></div>
       <main>
         <header></header>
-        <div id="content">
+        <div id="content" tabindex="-1">
           <div id="page"></div>
           <section id="app" class="hide">
-            <div class="box" id="adminBox">
-              <b>新增影片（教師／管理員）</b>
-              <input id="ytUrl" placeholder="貼上 YouTube 連結" />
-              <textarea
-                id="manual"
-                rows="3"
-                placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
-              ></textarea>
-              <select id="chapterPick" hidden></select
-              ><button id="addBtn">加入影片並建立索引</button>
-              <div class="sm" id="addMsg"></div>
-            </div>
-            <div class="box">
-              <label>播放影片<select id="vsel"></select></label
-              ><label id="range" hidden
-                >搜尋及問答範圍<select id="scope">
-                  <option value="course">整門課程</option>
-                  <option value="video">目前影片</option>
-                </select></label
-              ><small id="model"></small>
-            </div>
-            <div class="grid">
-              <div>
-                <div class="box"><div id="player"></div></div>
-                <details class="box transcript" open>
-                  <summary>影片逐字稿</summary>
-                  <div id="transcript"></div>
+            <nav class="paneTabs" aria-label="學習面板">
+              <button data-pane="lessons">章節</button
+              ><button data-pane="watch">影片與逐字稿</button
+              ><button data-pane="tutor">AI 助教</button>
+            </nav>
+            <div class="studio">
+              <section class="lessons pad">
+                <h2>課程內容</h2>
+                <div id="playlist"></div>
+                <details id="adminBox">
+                  <summary>新增教學影片</summary>
+
+                  <input
+                    id="ytUrl"
+                    aria-label="YouTube 影片連結"
+                    placeholder="貼上 YouTube 連結"
+                  />
+                  <textarea
+                    id="manual"
+                    aria-label="手動字幕"
+                    rows="3"
+                    placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
+                  ></textarea>
+                  <select id="chapterPick" aria-label="指定章節" hidden></select
+                  ><button id="addBtn">加入影片並建立索引</button>
+                  <div class="sm" id="addMsg"></div>
                 </details>
-              </div>
-              <div>
-                <div class="box">
-                  <b>語意搜尋</b>
-                  <div class="row">
-                    <input id="q" placeholder="例如：什麼是過擬合" /><button
-                      id="sBtn"
-                    >
-                      搜尋
-                    </button>
+                <select id="vsel" hidden aria-label="選擇影片"></select>
+              </section>
+              <section class="watch">
+                <div class="screen">
+                  <div id="player"></div>
+                  <div id="emptyPlayer" hidden>
+                    <img src="/atlas.svg" alt="" /><span>尚無教學影片</span>
                   </div>
-                  <div id="sres"></div>
                 </div>
-                <div class="box">
-                  <b>對影片提問</b>
-                  <div class="row">
-                    <input id="ask" placeholder="用自然語言提問" /><button
-                      id="aBtn"
-                    >
-                      提問
-                    </button>
+                <div class="pad">
+                  <h2 id="videoTitle"></h2>
+                  <p id="videoIntro"></p>
+                  <h3>影片逐字稿</h3>
+                  <form id="searchForm" class="row">
+                    <input
+                      type="search"
+                      id="q"
+                      maxlength="2000"
+                      required
+                      aria-label="搜尋逐字稿"
+                      placeholder="搜尋字幕關鍵字"
+                    /><button id="sBtn">搜尋</button>
+                  </form>
+                  <div id="sres" aria-live="polite"></div>
+                  <div id="transcript"></div>
+                </div>
+              </section>
+              <section class="tutor pad">
+                <div class="assistantTitle">
+                  <img src="/mark.svg" alt="" width="38" />
+                  <div>
+                    <h2>AI 智慧助教</h2>
+                    <small id="model"></small>
                   </div>
-                  <div id="answer"></div>
-                  <div id="ares"></div>
                 </div>
-              </div>
+                <label id="range" hidden
+                  >搜尋及問答範圍<select id="scope">
+                    <option value="course">整門課程</option>
+                    <option value="video">目前影片</option>
+                  </select></label
+                >
+                <div id="chat" aria-live="polite"></div>
+                <div id="suggestions"></div>
+                <form class="row" id="askForm">
+                  <input
+                    id="ask"
+                    required
+                    maxlength="2000"
+                    placeholder="輸入你的問題…"
+                    aria-label="向助教提問"
+                  /><button id="aBtn" aria-label="送出問題">
+                    <svg aria-hidden="true"><use href="/icons.svg#send" /></svg>
+                  </button>
+                </form>
+              </section>
             </div>
           </section>
         </div>
@@ -78,6 +111,9 @@
     </div>
     <div role="status" hidden id="notice"></div>
     <dialog id="editor"></dialog>
+    <dialog id="verify" aria-label="確認操作"></dialog>
+    <script src="/experience.js"></script>
+    <script src="/studio.js"></script>
     <script src="/courses.js"></script>
     <script src="/app.js"></script>
   </body>

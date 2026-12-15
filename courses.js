@@ -1,3 +1,4 @@
+import { normalizeCover } from "./covers.js";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 
@@ -181,7 +182,27 @@ export function courses(app, db, auth) {
             "SELECT id,name,code FROM ff_users WHERE active AND role='teacher' ORDER BY code",
           )
         : [];
-    res.json({ list, teachers });
+    const announcements =
+      u.role === "student"
+        ? await rows(
+            db,
+            `SELECT a.title,a.posted,a.body,a.course FROM ff_announcements a
+JOIN ff_courses c ON c.id=a.course JOIN ff_enrollments e ON e.course=c.id
+WHERE e.student=$1 AND e.status='active' AND c.published AND NOT c.archived AND NOT a.hidden ORDER BY a.posted DESC LIMIT 5`,
+            [u.id],
+          )
+        : [];
+    res.json({ list, teachers, announcements });
+  });
+  app.get(root + "/:id/cover", auth(), async (req, res) => {
+    const course = await access(db, req.user, req.params.id);
+    const photo =
+      course.cover === "custom" &&
+      (await one(db, "SELECT image FROM ff_course_covers WHERE course=$1", [
+        course.id,
+      ]));
+    if (!photo) return res.status(404).end();
+    res.type("image/webp").send(photo.image);
   });
   app.get(root + "/legacy", auth("admin"), async (req, res) =>
     res.json(
@@ -319,12 +340,18 @@ export function courses(app, db, auth) {
       text(b.location, 100),
       b.published === true,
     ];
-    if (!["orbit", "summit", "wave", "dusk"].includes(b.cover))
+    if (!["orbit", "summit", "wave", "dusk", "custom"].includes(b.cover))
       bad("請選擇封面");
     try {
       await db.transaction(async (c) => {
         const original = creating ? null : await access(c, u, id, true);
         if (original?.archived) conflict("封存課程須先恢復");
+        const photo =
+          b.cover === "custom" && b.image !== undefined
+            ? await normalizeCover(b.image)
+            : null;
+        if (b.cover === "custom" && !photo && original?.cover !== "custom")
+          bad("請選擇一張圖片");
         const teacher = u.role === "admin" ? uuid(b.teacher) : u.id;
         if (
           !(await one(
@@ -344,6 +371,13 @@ export function courses(app, db, auth) {
             "UPDATE ff_courses SET name=$2,code=$3,cover=$4,description=$5,year=$6,term=$7,category=$8,schedule=$9,location=$10,published=$11 WHERE id=$1",
             args,
           );
+        if (photo)
+          await c.query(
+            "INSERT INTO ff_course_covers(course,image) VALUES($1,$2) ON CONFLICT(course) DO UPDATE SET image=excluded.image",
+            [id, photo],
+          );
+        if (photo || (original && original.cover !== b.cover))
+          await audit(c, id, u, "更新課程封面");
         await c.query(
           "INSERT INTO ff_course_teachers VALUES($1,$2) ON CONFLICT(course) DO UPDATE SET teacher=excluded.teacher",
           [id, teacher],
