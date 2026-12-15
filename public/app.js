@@ -182,6 +182,7 @@ async function show(k) {
   $("#side").classList.remove("open");
   $("#shade").hidden = true;
   shell();
+dock();
   ux.hideSide();
   window.scrollTo(0, 0);
   const area = $("#page");

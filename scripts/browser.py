@@ -155,6 +155,12 @@ def check(browser, width):
             click('header summary')
             click('.pop [data-go=logout]')
             wait('.signin')
+        page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
+        assert page.evaluate("caches.open('focusflow-static-v1').then(c=>c.keys()).then(rs=>rs.length===4 && rs.every(r=>!r.url.includes('/api/')))")
+        page.context.set_offline(True)
+        page.goto(url+"/offline-check")
+        wait("text=目前離線")
+        page.context.set_offline(False)
         assert not errors,errors
         print(width,'通過',flush=True)
     except Exception:
