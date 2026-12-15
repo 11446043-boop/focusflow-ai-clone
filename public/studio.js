@@ -247,7 +247,8 @@ const studio = (() => {
     if (asking) el("chat").scrollTop = el("chat").scrollHeight;
     try {
       if (asking) {
-        const r = await post(url + "/ask", { question: value });
+        const r = await post(url + "/ask", { question: value,share:el("shareQuestion").checked });
+el("shareQuestion").checked=false;
         if (rev !== generation) return;
         output.innerHTML = `<small>${r.generated ? "Gemini 回答 · 請核對來源" : "教材檢索 · 未產生 AI 回答"}</small><p>${esc(r.answer)}</p>${hits(r.sources, value)}`;
       } else {

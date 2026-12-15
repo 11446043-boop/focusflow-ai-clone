@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 6);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 7);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -373,4 +373,12 @@ test('LINE 未配置時拒絕綁定與偽造事件',async()=>{
  const key=randomUUID(),sig=createHmac('sha256',key).update('測試').digest('base64')
  assert.ok(signed('測試',key,sig))
  assert.ok(!signed('變更',key,sig))
+})
+test('問題分享、分群及教師隔離',async()=>{
+ const {groups}=await import('../insights.js')
+ assert.equal(groups([{question:'請問主鍵是什麼'},{question:'什麼是主鍵'}])[0].count,2)
+ const student=(await db.query("SELECT code FROM ff_users JOIN ff_enrollments ON student=id WHERE course=$1 AND status='active'",[a])).rows[0].code
+ await call(student,path+'/ask',{question:'主鍵',share:true})
+ await call('tea','insights/'+a,{},403)
+ assert.equal((await call('two','insights/'+a,{advice:true})).list.length,1)
 })

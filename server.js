@@ -1,3 +1,4 @@
+import {record,insights} from "./insights.js";
 import {line} from "./line.js";
 import {media,subtitles} from "./media.js";
 import {
@@ -296,12 +297,14 @@ if (db.transaction) {
     const sources = matches.sort((a, b) => b.score - a.score).slice(0, 5);
     await access(db, req.user, cid);
     if (req.method === "GET") return res.json({ results: sources });
+await record(db,req,cid,q,sources);
     return answerQuestion(res, q, sources, () => access(db, req.user, cid));
   }
   app.get("/api/courses/:id/search", auth(), courseQuery);
   app.post("/api/courses/:id/ask", auth(), courseQuery);
   courses(app, db, auth);
 line(app,db,auth,courseQuery);
+insights(app,db,auth,generate);
 media(app,db,auth,async segments=>{if(KEY)try{(await embedTexts(segments.map(s=>s.text),"RETRIEVAL_DOCUMENT")).forEach((e,i)=>segments[i].embedding=e)}catch{console.warn("改用關鍵字")}},bigJSON);
 }
 app.get("/api/videos", auth(), async (req, res) =>
@@ -398,6 +401,7 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
     video: v.id,
     title: v.title,
   }));
+await record(db,req,req.query.course,q,sources);
   return answerQuestion(res, q, sources, () => scopeVideos(db, req));
 });
 async function answerQuestion(res, q, sources, recheck) {
@@ -457,4 +461,9 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   app.listen(PORT, () => console.log("服務已啟動，連接埠", PORT));
+}
+async function generate(prompt){
+ if(!KEY)return null
+ const r=await gpost('models/'+GEN_MODEL+':generateContent',{contents:[{parts:[{text:prompt}]}]})
+ return r.candidates?.[0]?.content?.parts?.[0]?.text||null
 }
