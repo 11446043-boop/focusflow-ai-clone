@@ -651,3 +651,4 @@ header details {
     max-width: 68%;
   }
 }
+.extra{margin:16px 0}.extra summary{color:var(--accent);padding:8px 0}.extra video{display:block;width:min(100%,290px);max-height:440px;margin:12px auto;border-radius:14px;background:#111833}.extra article{max-width:420px;margin:20px auto;border-bottom:1px solid var(--border);padding-bottom:18px}.extra progress{width:100%;accent-color:#6556dc}.extra .cover{border-radius:14px;overflow-wrap:anywhere}.extra button{margin-block:6px}

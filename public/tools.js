@@ -20,6 +20,7 @@ function bind(box,action){
 }
 function extensions(panel,data,can){
  const id=data.course.id
+if(!data.course.archived)shortPanel(panel,id,can)
 if(can)analytics(panel,id)
 if(can)screenplay(panel,id)
  if(can){

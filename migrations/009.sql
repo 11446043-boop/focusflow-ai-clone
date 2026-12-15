@@ -1,0 +1,2 @@
+CREATE TABLE ff_shorts(id uuid PRIMARY KEY,course uuid NOT NULL REFERENCES ff_courses,author uuid REFERENCES ff_users,title text NOT NULL,theme text NOT NULL,bytes bytea NOT NULL CHECK(octet_length(bytes)<=16777216),mime text NOT NULL,status text DEFAULT 'pending' CHECK(status IN ('pending','returned','approved','live','offline')),reason text DEFAULT '',created timestamptz DEFAULT now());
+CREATE INDEX ff_short_list ON ff_shorts(course,status,created DESC);

@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 8);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 9);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -388,4 +388,17 @@ test('腳本授權、模擬分鏡與歷史版本',async()=>{
  assert.match((await call('two',p,v)).draft,/模擬/)
  for(const body of ['甲','乙'])await call('two',p,{...v,op:'save',body})
  assert.deepEqual((await call('two',p,{op:'list'})).map(v=>v.body),['乙','甲'])
+})
+test('直式短片審核、退回、上下架、禁止越權',async()=>{
+ const data={title:'短片',theme:'wave',file:readFileSync('scripts/media/portrait.webm').toString('base64')}
+ const p='publish/'+b
+ await call('two',p,{...data,file:readFileSync('scripts/media/0.webm').toString('base64')},400)
+ const {id}=await call('two',p,data)
+ const root='shorts/'+b,route=root+'/'+id
+ await call('tea',route,{status:'approved'},403)
+ await call('two',route,{status:'live'},409)
+ await call('two',route,{status:'returned',reason:'調整字幕'})
+ const clip=(await call('two',p,data)).id
+ for(const status of ['approved','live','offline'])await call('two',root+'/'+clip,{status})
+ assert.equal((await call('two',root))[0].status,'offline')
 })

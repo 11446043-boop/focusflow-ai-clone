@@ -29,7 +29,7 @@ def check(browser, width):
                 print('版面異常',width,name,issues,flush=True)
                 errors.append(name)
             if width in (1440,390):
-                page.screenshot(path=f'docs/phase5/{name}-{width}.png',full_page=True)
+                page.screenshot(path=f'docs/v1/{name}-{width}.png',full_page=True)
         def act(cmd):
             click('[data-course="'+cmd+'"]')
         page.goto(url)
@@ -70,6 +70,18 @@ def check(browser, width):
             wait('.overview')
             if code=='s01':
                 shot('detail')
+                if width in (1440,390):
+                    click('summary:has-text("直式短影音")')
+                    box=page.locator('.extra:has(summary:text("直式短影音"))')
+                    box.locator('input').nth(0).fill('外鍵快速複習')
+                    box.locator('input').nth(1).set_input_files('scripts/media/0.webm')
+                    box.locator('input').nth(3).fill('2')
+                    box.locator('input').nth(4).fill('認識外鍵')
+                    click('text=置中裁切並即時錄製')
+                    wait('text=錄製完成')
+                    click('text=送審目前預覽')
+                    wait('text=已送審')
+                    shot('produce')
                 act('tab:media')
                 wait('video')
                 eventually("document.querySelector('video').readyState>=1")
@@ -82,6 +94,7 @@ def check(browser, width):
                     click('button[data-pane=lessons]')
                     shot('chapters')
                     click('button[data-pane=tutor]')
+                page.check('#shareQuestion')
                 page.fill('#ask','外鍵')
                 click('#aBtn')
                 wait('#chat .cite')
@@ -109,6 +122,26 @@ def check(browser, width):
                 assert page.evaluate("document.documentElement.dataset.theme==='dark'")
                 click('header [data-theme-toggle]')
             else:
+                if width in (1440,390):
+                    click('summary:has-text("學習難點")')
+                    click('text=查看排行')
+                    wait('progress')
+                    click('summary:has-text("腳本工作室")')
+                    screen=page.locator('.extra:has(summary:text("腳本工作室"))')
+                    screen.locator('input').fill('外鍵')
+                    screen.locator('textarea').fill('從修課表連結學生資料表。')
+                    click('text=儲存新版本')
+                    wait('text=已儲存版本')
+                    shot('insights')
+                    click('summary:has-text("直式短影音")')
+                    click('text=查看短影音')
+                    for op in ['approved','live','offline']:
+                        click('[data-state='+op+']')
+                        click('#verify [value=yes]')
+                        if op=='live':
+                            wait('[data-state=offline]')
+                            shot('review')
+                    wait('article b:text("下架")')
                 act('edit')
                 page.set_input_files('#upload',dict(name='test.png',mimeType='image/png',buffer=page.screenshot(clip=dict(x=0,y=0,width=300,height=180))))
                 wait('#preview img')
