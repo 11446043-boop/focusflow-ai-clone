@@ -1,47 +1,95 @@
 import express from "express";
 import jwt from "jsonwebtoken";
-import fs from "fs";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
+import { config } from "./config.js";
+import { open } from "./storage.js";
+import { pathToFileURL } from "node:url";
 import { YoutubeTranscript } from "youtube-transcript";
 
 const app = express();
+export const appServer = app;
+const { port: PORT, secret: SECRET, demo: DEMO_ON } = config(process.env);
+const db = open();
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "script-src": [
+          "'self'",
+          "https://www.youtube.com",
+          "https://s.ytimg.com",
+        ],
+        "frame-src": ["https://www.youtube.com"],
+        "upgrade-insecure-requests":
+          process.env.NODE_ENV === "production" ? [] : null,
+      },
+    },
+  }),
+);
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static("public"));
+app.get("/api/health", async (req, res) => {
+  try {
+    await db.health();
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false, error: "資料儲存服務無法使用" });
+  }
+});
+if (process.env.RENDER === "true") app.set("trust proxy", 1);
+app.use(
+  "/api",
+  rateLimit({
+    windowMs: 60000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "請稍後再試" },
+  }),
+);
+function invalid(message) {
+  throw Object.assign(Error(message), { status: 400, publicMessage: message });
+}
 
-const PORT = process.env.PORT || 3000;
-const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
-const KEY = process.env.GEMINI_API_KEY;
+const KEY = process.env.GEMINI_API_KEY?.trim();
 const EMBED_MODEL = process.env.EMBED_MODEL || "gemini-embedding-001";
 const GEN_MODEL = process.env.GEN_MODEL || "gemini-2.5-flash";
-const DEMO_ON = process.env.DEMO_LOGIN === "true";
-const DB_FILE = "data/videos.json";
 const GL = "https://generativelanguage.googleapis.com/v1beta";
 
-let db = {};
-try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
-const save = () => { fs.mkdirSync("data", { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db)); };
-
-// ---------- Demo 登入（仅 Demo 假帐号，无密码） ----------
 const DEMO_USERS = {
-  admin: { name: "超级管理员", role: "admin" },
-  teacher: { name: "王老师", role: "teacher" },
-  student: { name: "小明同学", role: "student" },
+  admin: { name: "超級管理員", role: "admin" },
+  teacher: { name: "王老師", role: "teacher" },
+  student: { name: "小明同學", role: "student" },
 };
-app.get("/api/demo-users", (req, res) => res.json({ enabled: DEMO_ON, users: DEMO_USERS }));
+app.get("/api/demo-users", (req, res) =>
+  res.json({ enabled: DEMO_ON, users: DEMO_ON ? DEMO_USERS : {} }),
+);
 app.post("/api/demo-login", (req, res) => {
-  if (!DEMO_ON) return res.status(403).json({ error: "Demo 登入未开启" });
-  const u = DEMO_USERS[req.body?.role];
+  if (!DEMO_ON) return res.status(403).json({ error: "Demo 登入未開啟" });
+  const role = req.body?.role;
+  const u =
+    typeof role === "string" &&
+    Object.hasOwn(DEMO_USERS, role) &&
+    DEMO_USERS[role];
   if (!u) return res.status(400).json({ error: "角色不存在" });
   const token = jwt.sign(u, SECRET, { expiresIn: "12h" });
   res.json({ token, user: u });
 });
-const auth = (...roles) => (req, res, next) => {
-  try {
-    const t = (req.headers.authorization || "").replace("Bearer ", "");
-    req.user = jwt.verify(t, SECRET);
-    if (roles.length && !roles.includes(req.user.role)) return res.status(403).json({ error: "权限不足" });
-    next();
-  } catch { res.status(401).json({ error: "请先登入" }); }
-};
+const auth =
+  (...roles) =>
+  (req, res, next) => {
+    try {
+      if (!DEMO_ON) return res.status(401).json({ error: "示範登入已關閉" });
+      const t = (req.headers.authorization || "").replace("Bearer ", "");
+      req.user = jwt.verify(t, SECRET, { algorithms: ["HS256"] });
+      if (roles.length && !roles.includes(req.user.role))
+        return res.status(403).json({ error: "權限不足" });
+      next();
+    } catch {
+      res.status(401).json({ error: "請先登入" });
+    }
+  };
 
 // ---------- Gemini ----------
 async function gpost(path, body) {
@@ -49,8 +97,9 @@ async function gpost(path, body) {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
-  if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error("AI 服務暫時無法使用");
   return r.json();
 }
 async function embedTexts(texts, taskType) {
@@ -65,115 +114,249 @@ async function embedTexts(texts, taskType) {
         outputDimensionality: 768,
       })),
     });
+    if (
+      d.embeddings.length !== batch.length ||
+      d.embeddings.some(
+        (e) => e.values.length !== 768 || !e.values.every(Number.isFinite),
+      )
+    )
+      throw Error("向量格式錯誤");
     out.push(...d.embeddings.map((e) => e.values));
   }
   return out;
 }
 
 // ---------- 字幕、切片 ----------
-const extractId = (s) => (s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || s.match(/^([\w-]{11})$/) || [])[1];
+const extractId = (s) =>
+  (s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) ||
+    s.match(/^([\w-]{11})$/) ||
+    [])[1];
 
 async function fetchCaptions(id) {
   const raw = await YoutubeTranscript.fetchTranscript(id);
   const durs = raw.map((r) => r.duration).sort((a, b) => a - b);
-  const ms = (durs[Math.floor(durs.length / 2)] || 0) > 100; // 判断单位是毫秒还是秒
+  const ms = (durs[Math.floor(durs.length / 2)] || 0) > 100; // 判斷單位是毫秒還是秒
   const k = ms ? 1000 : 1;
-  return raw.map((r) => ({ start: r.offset / k, dur: r.duration / k, text: r.text.replace(/&amp;#39;|&#39;/g, "'").replace(/&amp;/g, "&") }));
+  return raw.map((r) => ({
+    start: r.offset / k,
+    dur: r.duration / k,
+    text: r.text.replace(/&amp;#39;|&#39;/g, "'").replace(/&amp;/g, "&"),
+  }));
 }
-function parseManual(text) {
+export function parseManual(text) {
   const rows = [];
   for (const line of text.split(/\r?\n/)) {
     const m = line.trim().match(/^\[?(?:(\d+):)?(\d{1,2}):(\d{2})\]?\s+(.+)$/);
-    if (m) rows.push({ start: (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3], text: m[4] });
+    if (!line.trim()) continue;
+    if (!m || +m[3] >= 60 || (m[1] !== undefined && +m[2] >= 60))
+      invalid("請使用 mm:ss 或 hh:mm:ss 格式");
+    const start = (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3];
+    if (!Number.isSafeInteger(start + 5) || start <= rows.at(-1)?.start)
+      invalid("字幕時間必須依序遞增");
+    rows.push({ start, text: m[4] });
   }
-  return rows.map((r, i) => ({ ...r, dur: rows[i + 1] ? rows[i + 1].start - r.start : 5 }));
+  return rows.map((r, i) => ({
+    ...r,
+    dur: rows[i + 1] ? rows[i + 1].start - r.start : 5,
+  }));
 }
-function chunk(caps, win = 30) {
+export function chunk(caps, win = 30) {
   const out = [];
   let cur = null;
+  let last = -1;
   for (const c of caps) {
+    if (
+      !Number.isFinite(c.start) ||
+      !Number.isFinite(c.dur) ||
+      c.start < 0 ||
+      c.start < last ||
+      c.dur <= 0
+    )
+      invalid("字幕時間錯誤");
+    last = c.start;
     if (!cur || c.start - cur.start >= win) {
       if (cur) out.push(cur);
       cur = { start: c.start, end: c.start + c.dur, text: c.text };
-    } else { cur.end = c.start + c.dur; cur.text += " " + c.text; }
+    } else {
+      cur.end = c.start + c.dur;
+      cur.text += " " + c.text;
+    }
   }
   if (cur) out.push(cur);
-  return out.map((c, i) => ({ id: i, start: Math.floor(c.start), end: Math.ceil(c.end), text: c.text.replace(/\s+/g, " ").trim() }));
+  return out.map((c, i) => ({
+    id: i,
+    start: Math.floor(c.start),
+    end: Math.ceil(c.end),
+    text: c.text.replace(/\s+/g, " ").trim(),
+  }));
 }
 
-// ---------- 检索 ----------
-const cos = (a, b) => { let d = 0, x = 0, y = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] ** 2; y += b[i] ** 2; } return d / (Math.sqrt(x * y) || 1); };
+// ---------- 檢索 ----------
+const cos = (a, b) => {
+  let d = 0,
+    x = 0,
+    y = 0;
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i];
+    x += a[i] ** 2;
+    y += b[i] ** 2;
+  }
+  return d / (Math.sqrt(x * y) || 1);
+};
 function tokens(s) {
   s = s.toLowerCase();
   const t = s.match(/[a-z0-9]+/g) || [];
-  for (const run of s.match(/[\u4e00-\u9fff]+/g) || []) for (let i = 0; i < run.length - 1; i++) t.push(run.slice(i, i + 2));
+  for (const run of s.match(/[\u4e00-\u9fff]+/g) || [])
+    for (let i = 0; i < run.length - 1; i++) t.push(run.slice(i, i + 2));
   return t;
 }
-async function search(v, q, k = 5) {
+export async function search(v, q, k = 5) {
+  if (q.length > 2000) invalid("搜尋內容限兩千字");
+  if (!q.trim()) invalid("請輸入搜尋內容");
   let scored;
   if (KEY && v.segments[0]?.embedding) {
     try {
       const [qe] = await embedTexts([q], "RETRIEVAL_QUERY");
-      scored = v.segments.map((s) => ({ s, score: cos(qe, s.embedding) }));
-    } catch (e) { console.error(e.message); }
+      scored = db.nearest
+        ? await db.nearest(v, qe, k)
+        : v.segments.map((s) => ({ s, score: cos(qe, s.embedding) }));
+    } catch (e) {
+      console.warn("語意索引暫時無法使用");
+    }
   }
   if (!scored) {
-    const qt = new Set(tokens(q));
-    scored = v.segments.map((s) => { const st = tokens(s.text); return { s, score: st.filter((t) => qt.has(t)).length / Math.sqrt(st.length + 1) }; });
+    if (/^[一-鿿]$/.test(q.trim()))
+      scored = v.segments.map((s) => ({
+        s,
+        score: Number(s.text.includes(q.trim())),
+      }));
+    else {
+      const qt = new Set(tokens(q));
+      scored = v.segments.map((s) => {
+        const st = tokens(s.text);
+        return {
+          s,
+          score: st.filter((t) => qt.has(t)).length / Math.sqrt(st.length + 1),
+        };
+      });
+    }
   }
-  return scored.sort((a, b) => b.score - a.score).slice(0, k)
-    .map(({ s, score }) => ({ id: s.id, start: s.start, end: s.end, text: s.text, score: +score.toFixed(4) }));
+  return scored
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, k)
+    .map(({ s, score }) => ({
+      id: s.id,
+      start: s.start,
+      end: s.end,
+      text: s.text,
+      score: +score.toFixed(4),
+    }));
 }
 
 // ---------- API ----------
-app.get("/api/videos", auth(), (req, res) => res.json(Object.values(db).map((v) => ({ id: v.id, title: v.title, segments: v.segments.length }))));
-app.get("/api/videos/:id", auth(), (req, res) => {
-  const v = db[req.params.id];
+app.get("/api/videos", auth(), async (req, res) => res.json(await db.list()));
+app.get("/api/videos/:id", auth(), async (req, res) => {
+  const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   if (!v) return res.status(404).json({ error: "找不到影片" });
-  res.json({ id: v.id, title: v.title, segments: v.segments.map(({ embedding, ...s }) => s) });
+  res.json({
+    id: v.id,
+    title: v.title,
+    segments: v.segments.map(({ embedding, ...s }) => s),
+  });
 });
 app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
+  if (
+    typeof req.body?.url !== "string" ||
+    typeof (req.body.transcript ?? "") !== "string"
+  )
+    invalid("影片資料格式錯誤");
+  const id = extractId(req.body?.url || "");
+  if (!id) return res.status(400).json({ error: "YouTube 連結格式不對" });
+  if (await db.get(id)) return res.status(409).json({ error: "影片已存在" });
+  let caps;
+  if (req.body.transcript?.trim()) caps = parseManual(req.body.transcript);
+  else caps = await fetchCaptions(id).catch(() => null);
+  if (!caps?.length)
+    return res
+      .status(422)
+      .json({ error: "抓不到字幕，請在「手動字幕」欄貼上 mm:ss 開頭的逐字稿" });
+  let title = id;
   try {
-    const id = extractId(req.body?.url || "");
-    if (!id) return res.status(400).json({ error: "YouTube 连结格式不对" });
-    let caps;
-    if (req.body.transcript?.trim()) caps = parseManual(req.body.transcript);
-    else caps = await fetchCaptions(id).catch(() => null);
-    if (!caps?.length) return res.status(422).json({ error: "抓不到字幕，请在「手动字幕」栏贴上 mm:ss 开头的逐字稿" });
-    let title = id;
-    try { title = (await (await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`)).json()).title || id; } catch {}
-    const segments = chunk(caps);
-    let embedded = false;
-    if (KEY) {
-      try { (await embedTexts(segments.map((s) => s.text), "RETRIEVAL_DOCUMENT")).forEach((e, i) => (segments[i].embedding = e)); embedded = true; }
-      catch (e) { console.error(e.message); }
+    title =
+      (
+        await (
+          await fetch(
+            `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`,
+            { signal: AbortSignal.timeout(5000) },
+          )
+        ).json()
+      ).title || id;
+  } catch {}
+  const segments = chunk(caps);
+  let embedded = false;
+  if (KEY) {
+    try {
+      (
+        await embedTexts(
+          segments.map((s) => s.text),
+          "RETRIEVAL_DOCUMENT",
+        )
+      ).forEach((e, i) => (segments[i].embedding = e));
+      embedded = true;
+    } catch (e) {
+      console.warn("語意索引暫時無法使用");
     }
-    db[id] = { id, title, segments };
-    save();
-    res.json({ id, title, segments: segments.length, semantic: embedded });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  }
+  await db.put({ [id]: { id, title, segments } });
+  res.json({ id, title, segments: segments.length, semantic: embedded });
 });
 app.get("/api/videos/:id/search", auth(), async (req, res) => {
-  const v = db[req.params.id];
+  const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   if (!v) return res.status(404).json({ error: "找不到影片" });
   res.json({ results: await search(v, String(req.query.q || ""), 5) });
 });
 app.post("/api/videos/:id/ask", auth(), async (req, res) => {
-  const v = db[req.params.id];
+  const v = /^[\w-]{11}$/.test(req.params.id) && (await db.get(req.params.id));
   const q = String(req.body?.question || "").trim();
   if (!v) return res.status(404).json({ error: "找不到影片" });
-  if (!q) return res.status(400).json({ error: "请输入问题" });
+  if (!q) return res.status(400).json({ error: "請輸入問題" });
   const sources = await search(v, q, 5);
-  let answer = "（未设定 GEMINI_API_KEY，以下仅显示最相关的影片片段。）";
+  if (!sources.length) return res.json({ answer: "找不到相關片段", sources });
+  let answer = "（未設定 GEMINI_API_KEY，以下僅顯示最相關的影片片段。）";
   if (KEY) {
     try {
-      const ctx = sources.map((s) => `[${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, "0")}] ${s.text}`).join("\n");
-      const prompt = `你是教学影片助理。只根据下列影片片段回答，并在引用处标注时间，例如 [03:25]。片段中没有答案就直说找不到。请用与问题相同的语言回答。\n\n${ctx}\n\n问题：${q}`;
-      const d = await gpost(`models/${GEN_MODEL}:generateContent`, { contents: [{ parts: [{ text: prompt }] }] });
-      answer = d.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "没有产生回答。";
-    } catch (e) { answer = "AI 回答暂时失败：" + e.message; }
+      const ctx = sources
+        .map(
+          (s) =>
+            `[${Math.floor(s.start / 60)}:${String(s.start % 60).padStart(2, "0")}] ${s.text}`,
+        )
+        .join("\n");
+      const prompt = `你是教學影片助理。只根據下列影片片段回答，並在引用處標註時間，例如 [03:25]。片段中沒有答案就直說找不到。請用臺灣繁體中文回答。\n\n${ctx}\n\n問題：${q}`;
+      const d = await gpost(`models/${GEN_MODEL}:generateContent`, {
+        contents: [{ parts: [{ text: prompt }] }],
+      });
+      answer =
+        d.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ||
+        "沒有產生回答。";
+    } catch (e) {
+      answer = "AI 回答暫時失敗，請參考下方片段。";
+    }
   }
   res.json({ answer, sources });
 });
 
-app.listen(PORT, () => console.log(`http://localhost:${PORT}`));
+app.use((req, res) => res.status(404).json({ error: "找不到資源" }));
+app.use((err, req, res, next) => {
+  const status = [400, 409, 413].includes(err.status) ? err.status : 500;
+  const messages = {
+    400: "請求格式錯誤",
+    409: "影片內容衝突",
+    413: "資料超過大小限制",
+    500: "系統暫時無法使用",
+  };
+  res.status(status).json({ error: err.publicMessage || messages[status] });
+});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  app.listen(PORT, () => console.log("服務已啟動，連接埠", PORT));
+}
