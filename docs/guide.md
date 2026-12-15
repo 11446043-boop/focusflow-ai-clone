@@ -1,3 +1,5 @@
+> 本文件保留歷版驗收結果。部署請以[公開展示手冊](online.md)為準。
+
 # FocusFlow AI 智慧學習平台 v1.0.0
 
 專題展示與隔離驗收版 · 操作手冊、測試報告及口試講稿
@@ -96,9 +98,9 @@ try { npm.cmd run lab } finally { Remove-Item Env:LAB_PASSWORD }
 
 本次在 Linux 隔離環境完成 Docker 映像建置。環境使用自訂代理，因此僅在建置步驟以 BuildKit secret 掛載主機信任的憑證鏈，未停用 TLS 驗證。容器以 node 使用者且停用外網，確認 ffprobe、Sharp、遷移檔及靜態首頁可讀，首頁回應 HTTP 200。沒有在容器內連接正式或外部資料庫。
 
-1. 由負責人確認 GitHub 目的端、作者資料公開風險與費用。現有公開專案未推送。準備私人測試分支及獨立 PostgreSQL，確認可啟用 vector。完整備份後，將測試 DATABASE_URL 安全注入受控終端，執行 npm ci 及 npm run db -- migrate，核對 001 到 010。不得對未確認的資料庫執行。
+1. 由負責人確認 GitHub 目的端、作者資料公開風險與費用。現有公開專案未推送。準備獨立測試分支及獨立 PostgreSQL，確認可啟用 vector。完整備份後，將測試 DATABASE_URL 安全注入受控終端，執行 npm ci 及 npm run db -- migrate，核對 001 到 010。不得對未確認的資料庫執行。
 2. 設定一次性 ADMIN_CODE、ADMIN_EMAIL、ADMIN_PASSWORD，執行 npm run admin。僅首次建立，完成即移除。
-3. Render Dashboard 選 New → Web Service，選授權後的私人測試來源及明確分支，Runtime 選 Docker，使用根目錄 Dockerfile，Auto-Deploy 選 Off，健康檢查路徑 /api/health。原本 render.yaml 仍為 Node 方案，需額外保證 ffprobe 在 PATH。不要讓此流程覆蓋舊站。
+3. Render Dashboard 選 New → Web Service，選授權後的公開展示分支及明確分支，Runtime 選 Docker，使用根目錄 Dockerfile，Auto-Deploy 選 Off，健康檢查路徑 /api/health。原本 render.yaml 仍為 Node 方案，需額外保證 ffprobe 在 PATH。不要讓此流程覆蓋舊站。
 4. Environment 設 NODE_ENV=production、DEMO_LOGIN=false、DATABASE_URL、至少 32 字元的隨機 JWT_SECRET、APP_URL（實際 HTTPS 網站來源）。依需要加下表項目。不得將密鑰放入前端、截圖、文件或提交。確認方案費用與部署批准後，才可建立服務。
 5. 驗證健康檢查、學生越權、影片 Range、字幕、模型、LINE、PWA 及備份還原。若失敗先停止流量切換，保留新資料並回到先前驗證過的服務。另取得正式切換批准。
 
@@ -107,7 +109,7 @@ try { npm.cmd run lab } finally { Remove-Item Env:LAB_PASSWORD }
 |Gemini|Google AI Studio 專案、GEMINI_API_KEY、模型配額與教材傳輸同意。可選 EMBED_MODEL、GEN_MODEL。向量維度 768。|
 |LINE|LINE Official Account 與 Messaging API Channel。LINE_SECRET 為 Channel secret，LINE_TOKEN 為 Channel access token。設定 APP_URL，Webhook 指向該來源加 /line/webhook。先 Verify 再啟用，避免自動回覆干擾。|
 |密碼重設|SMTP_URL、MAIL_FROM、APP_URL 及寄件網域授權。|
-|部署與資料庫|Render、GitHub 私人來源、PostgreSQL 權限、備份位置與明確部署批准。|
+|部署與資料庫|Render、GitHub 展示分支、PostgreSQL 權限、備份位置與明確部署批准。|
 |短影片|素材、音樂、配音、肖像與發布範圍同意。|
 
 ## Cloudflare Quick Tunnel 展示教學

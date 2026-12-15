@@ -5,3 +5,11 @@ backups/
 .env.*
 !.env.example
 *.dump
+*.bundle
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.log
+*.zip
