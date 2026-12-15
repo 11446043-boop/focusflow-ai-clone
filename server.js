@@ -1,3 +1,4 @@
+import {media,subtitles} from "./media.js";
 import {
   access,
   videoList,
@@ -37,7 +38,8 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: "2mb" }));
+const normalJSON=express.json({limit:"2mb"}),bigJSON=express.json({limit:"23mb",inflate:false});
+app.use((req,res,next)=>req.method==="POST"&&['media','publish'].includes(req.path.split('/')[2])?next():normalJSON(req,res,next));
 app.use(express.static("public"));
 app.get("/api/health", async (req, res) => {
   try {
@@ -298,6 +300,7 @@ if (db.transaction) {
   app.get("/api/courses/:id/search", auth(), courseQuery);
   app.post("/api/courses/:id/ask", auth(), courseQuery);
   courses(app, db, auth);
+media(app,db,auth,async segments=>{if(KEY)try{(await embedTexts(segments.map(s=>s.text),"RETRIEVAL_DOCUMENT")).forEach((e,i)=>segments[i].embedding=e)}catch{console.warn("改用關鍵字")}},bigJSON);
 }
 app.get("/api/videos", auth(), async (req, res) =>
   res.json(await allowedVideos(db, req)),
@@ -315,7 +318,7 @@ app.get("/api/videos/:id", auth(), async (req, res) => {
   res.json({
     id: v.id,
     title: v.title,
-    sample: Boolean(app.locals.samples?.has(v.id)),
+    uploaded:!!v.uploaded,sample: Boolean(app.locals.samples?.has(v.id)),
     description: v.description || "",
     segments: v.segments.map(({ embedding, ...s }) => s),
   });
@@ -331,7 +334,7 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
   if (!id) return res.status(400).json({ error: "YouTube 連結格式不對" });
   if (await db.get(id)) return res.status(409).json({ error: "影片已存在" });
   let caps;
-  if (req.body.transcript?.trim()) caps = parseManual(req.body.transcript);
+  if (req.body.transcript?.trim()) caps = req.body.transcript.includes("-->")?subtitles(req.body.transcript):parseManual(req.body.transcript);
   else caps = await fetchCaptions(id).catch(() => null);
   if (!caps?.length)
     return res
@@ -349,7 +352,7 @@ app.post("/api/videos", auth("admin", "teacher"), async (req, res) => {
         ).json()
       ).title || id;
   } catch {}
-  const segments = chunk(caps);
+  const segments = req.body.transcript?.includes("-->")?caps:chunk(caps);
   let embedded = false;
   if (KEY) {
     try {

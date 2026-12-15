@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 4);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 5);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -354,3 +354,14 @@ test("完整隔離庫快照還原後驗證課程、選課、舊教材與向量",
     await restored.close();
   }
 });
+test('上傳影片、毫秒字幕、範圍播放與隔離',async()=>{
+ const input={title:'實習',file:readFileSync('scripts/media/0.webm').toString('base64'),caption:'WEBVTT\n\n00:01.125 --> 00:03.500\n練習'}
+ await call('stu','media/'+b,input,403)
+ await call('two','media/'+b,{...input,caption:'錯誤'},400)
+ const {id}=await call('two','media/'+b,input)
+ assert.equal((await db.get(id)).segments[0].start,1.125)
+ await call('stu','media/'+id+'?course='+b,undefined,403)
+ const r=await fetchLocal(url+'/api/media/'+id+'?course='+b,{headers:{cookie:people.two.cookie,range:'bytes=0-3'}})
+ assert.equal(r.status,206)
+ assert.equal((await r.arrayBuffer()).byteLength,4)
+})

@@ -191,7 +191,9 @@ ${k === "home" ? `<section class="welcome"><small>${homes[user.role]}</small><h1
  ${!data.chapters.length && !data.videos.length ? "<p>尚無章節或影片</p>" : ""}</div>
  <div><div class="box"><div class="cover ${c.cover}">${photo(c)}<span>${esc(c.category)}</span></div><h3>課程介紹</h3><p class="prose">${esc(c.description)}</p><p>${icon("clock")} ${esc(c.schedule)}　·　${esc(c.location)}</p></div>
  <div class="box"><div class="spread"><h3>課程公告</h3>${can ? action("announce", "新增公告") : ""}</div>${data.announcements.map((a) => `<div class="chapter"><b>${esc(a.title)}</b> ${can ? action("announce:" + a.id, "編輯", "plain") : ""}<small>${when(a.posted)}</small><p class="prose">${esc(a.body)}</p></div>`).join("") || "<p>目前沒有公告。</p>"}</div></div></div>`;
+extensions(panel,data,can);
   }
+  
   function members(can) {
     const { roster, invite } = detail;
     $("#panel").innerHTML =
@@ -517,5 +519,6 @@ ${k === "home" ? `<section class="welcome"><small>${homes[user.role]}</small><h1
       btn.disabled = false;
     }
   });
+state.open=open;
   return state;
 })();

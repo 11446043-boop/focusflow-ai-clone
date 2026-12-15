@@ -175,12 +175,12 @@ const studio = (() => {
     ]
       .map((q) => `<button data-suggestion>${esc(q)}</button>`)
       .join("");
-    if (v.sample) {
+    if (v.sample||v.uploaded) {
       local = document.createElement("video");
       local.controls = true;
       local.playsInline = true;
       local.preload = "metadata";
-      local.src = "/api/videos/" + id + "/sample?course=" + campus.id;
+      local.src = v.uploaded?"/api/media/"+id+"?course="+campus.id:"/api/videos/" + id + "/sample?course=" + campus.id;
       local.setAttribute("aria-label", v.title);
       el("player").replaceWith(local);
       if (requested !== null) jump(requested);

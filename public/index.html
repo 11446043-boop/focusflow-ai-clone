@@ -45,8 +45,9 @@
                     rows="3"
                     placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
                   ></textarea>
-                  <select id="chapterPick" aria-label="指定章節" hidden></select
-                  ><button id="addBtn">加入影片並建立索引</button>
+                  <select id="chapterPick" aria-label="指定章節" hidden></select>
+<label>匯入字幕<input id="subtitle" type="file" accept=".srt,.vtt"></label>
+                  <button id="addBtn">加入影片並建立索引</button>
                   <div class="sm" id="addMsg"></div>
                 </details>
                 <select id="vsel" hidden aria-label="選擇影片"></select>
@@ -115,6 +116,6 @@
     <script src="/experience.js"></script>
     <script src="/studio.js"></script>
     <script src="/courses.js"></script>
-    <script src="/app.js"></script>
+    <script src="/tools.js"></script><script src="/app.js"></script>
   </body>
 </html>
