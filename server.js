@@ -1,3 +1,4 @@
+import {line} from "./line.js";
 import {media,subtitles} from "./media.js";
 import {
   access,
@@ -38,7 +39,7 @@ app.use(
     },
   }),
 );
-const normalJSON=express.json({limit:"2mb"}),bigJSON=express.json({limit:"23mb",inflate:false});
+const normalJSON=express.json({verify:(req,res,b)=>{if(req.path==="/line/webhook")req.raw=b},limit:"2mb"}),bigJSON=express.json({limit:"23mb",inflate:false});
 app.use((req,res,next)=>req.method==="POST"&&['media','publish'].includes(req.path.split('/')[2])?next():normalJSON(req,res,next));
 app.use(express.static("public"));
 app.get("/api/health", async (req, res) => {
@@ -300,6 +301,7 @@ if (db.transaction) {
   app.get("/api/courses/:id/search", auth(), courseQuery);
   app.post("/api/courses/:id/ask", auth(), courseQuery);
   courses(app, db, auth);
+line(app,db,auth,courseQuery);
 media(app,db,auth,async segments=>{if(KEY)try{(await embedTexts(segments.map(s=>s.text),"RETRIEVAL_DOCUMENT")).forEach((e,i)=>segments[i].embedding=e)}catch{console.warn("改用關鍵字")}},bigJSON);
 }
 app.get("/api/videos", auth(), async (req, res) =>

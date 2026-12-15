@@ -120,7 +120,7 @@ const invite = async (approval = false, quota = 5) =>
 test("從 001 與 002 升級後舊教材完整且不自動公開", async () => {
   await db.migrate();
   assert.deepEqual(await db.get(legacy), original[legacy]);
-  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 5);
+  assert.equal((await db.query("SELECT * FROM ff_migrations")).rows.length, 6);
   assert.equal(
     (await db.query("SELECT * FROM ff_course_videos WHERE video=$1", [legacy]))
       .rows.length,
@@ -364,4 +364,13 @@ test('上傳影片、毫秒字幕、範圍播放與隔離',async()=>{
  const r=await fetchLocal(url+'/api/media/'+id+'?course='+b,{headers:{cookie:people.two.cookie,range:'bytes=0-3'}})
  assert.equal(r.status,206)
  assert.equal((await r.arrayBuffer()).byteLength,4)
+})
+test('LINE 未配置時拒絕綁定與偽造事件',async()=>{
+ await call('stu','link',{},503)
+ const r=await fetchLocal(url+'/line/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"events":[]}'})
+ assert.equal(r.status,403)
+ const {signed}=await import('../line.js'),{createHmac}=await import('node:crypto')
+ const key=randomUUID(),sig=createHmac('sha256',key).update('測試').digest('base64')
+ assert.ok(signed('測試',key,sig))
+ assert.ok(!signed('變更',key,sig))
 })

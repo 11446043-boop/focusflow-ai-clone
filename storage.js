@@ -103,7 +103,7 @@ function postgres(client) {
     transaction,
     query: (sql, args) => client.query(sql, args),
     async migrate() {
-      for (const version of [1, 2, 3, 4, 5]) {
+      for (const version of [1, 2, 3, 4, 5, 6]) {
         const sql = fs.readFileSync(
           new URL(`./migrations/00${version}.sql`, import.meta.url),
           "utf8",

@@ -205,6 +205,7 @@ async function show(k) {
   }
   if (k === "profile") {
     area.innerHTML = `<div class="grid"><form class="box" data-form="profile"><h2>個人資料</h2><p>${esc(user.email)} · ${esc(user.code)}</p>${field("name", "顯示名稱", "text", user.name)}<button class="primary">儲存變更</button></form><form class="box" data-form="password"><h2>變更密碼</h2>${field("current", "目前密碼", "password") + pw}<button class="primary">更新並登出所有裝置</button></form></div>`;
+if(user.role==="student"){const box=tool(area,"LINE 智慧助教","<button class=solid>取得綁定碼</button><button>解除綁定</button><p></p>");bind(box,async b=>box.querySelector("p").textContent=(await post("/link",{unlink:b===box.children[1]})).message)}
     return;
   }
   if (k === "audit") {
@@ -319,7 +320,7 @@ document.addEventListener("submit", async (e) => {
     if (mode === "login" || mode === "admin") {
       await post(mode === "admin" ? "/admin/login" : "/login", values);
       user = await api("/me");
-      await show("home");
+      await enterPlatform();
     } else {
       await post(
         "/" + mode,
@@ -371,7 +372,7 @@ document.addEventListener("submit", async (e) => {
   } catch {
     return access("landing");
   }
-  await show("home");
+  await enterPlatform();
 })().catch((e) => ux.fault(e.message));
 function seek(seconds) {
   player?.seekTo(seconds, true);

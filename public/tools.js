@@ -31,3 +31,12 @@ function extensions(panel,data,can){
  })
  }
 }
+async function enterPlatform(){
+ await show("home")
+ const match=location.hash.match(/^#lesson=([a-f0-9-]{36})\/([\w-]{11})\/(\d+(?:\.\d+)?)$/)
+ if(!match)return
+ history.replaceState(null,"","/")
+ await campus.open(match[1],"media")
+ $("#vsel").value=match[2]
+ if($("#vsel").value)await studio.pick(Number(match[3]))
+}
