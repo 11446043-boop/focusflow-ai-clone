@@ -3,189 +3,66 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>FocusFlow AI 自研版</title>
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
-        background: #0f172a;
-        color: #e2e8f0;
-      }
-      header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 12px 20px;
-        background: #1e293b;
-      }
-      main {
-        max-width: 1100px;
-        margin: 0 auto;
-        padding: 20px;
-      }
-      .hide {
-        display: none;
-      }
-      .cards {
-        display: flex;
-        gap: 16px;
-        flex-wrap: wrap;
-        justify-content: center;
-        margin-top: 40px;
-      }
-      .card {
-        background: #1e293b;
-        border: 1px solid #334155;
-        border-radius: 14px;
-        padding: 24px 32px;
-        cursor: pointer;
-        text-align: center;
-        min-width: 180px;
-      }
-      .card:hover {
-        border-color: #38bdf8;
-      }
-      .card b {
-        display: block;
-        font-size: 18px;
-        margin-top: 8px;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: 1.4fr 1fr;
-        gap: 20px;
-      }
-      @media (max-width: 800px) {
-        .grid {
-          grid-template-columns: 1fr;
-        }
-      }
-      .box {
-        background: #1e293b;
-        border-radius: 12px;
-        padding: 14px;
-        margin-bottom: 14px;
-      }
-      input,
-      textarea,
-      select,
-      button {
-        width: 100%;
-        padding: 10px;
-        border-radius: 8px;
-        border: 1px solid #334155;
-        background: #0f172a;
-        color: #e2e8f0;
-        font-size: 15px;
-        margin-top: 6px;
-      }
-      button {
-        background: #0ea5e9;
-        border: 0;
-        cursor: pointer;
-        font-weight: 600;
-      }
-      button:hover {
-        background: #38bdf8;
-      }
-      .row {
-        display: flex;
-        gap: 8px;
-      }
-      .row > * {
-        flex: 1;
-      }
-      .row button {
-        flex: 0 0 90px;
-      }
-      #player {
-        width: 100%;
-        aspect-ratio: 16/9;
-        background: #000;
-        border-radius: 10px;
-      }
-      .hit {
-        padding: 10px;
-        border-radius: 8px;
-        background: #0f172a;
-        margin-top: 8px;
-        cursor: pointer;
-        border: 1px solid transparent;
-      }
-      .hit:hover {
-        border-color: #38bdf8;
-      }
-      .t {
-        color: #38bdf8;
-        font-weight: 700;
-      }
-      .sm {
-        color: #94a3b8;
-        font-size: 13px;
-      }
-      #answer {
-        white-space: pre-wrap;
-        line-height: 1.6;
-      }
-    </style>
+    <title>FocusFlow AI 智慧學習平台</title>
+    <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <header><b>🎯 FocusFlow AI 自研版</b><span id="who"></span></header>
-    <main>
-      <section id="login">
-        <h2 style="text-align: center">選擇角色直接進入（Demo）</h2>
-        <div class="cards" id="cards"></div>
-        <p class="sm" style="text-align: center" id="loginMsg"></p>
-      </section>
-      <section id="app" class="hide">
-        <div class="box" id="adminBox">
-          <b>新增影片（教師／管理員）</b>
-          <input id="ytUrl" placeholder="貼上 YouTube 連結" />
-          <textarea
-            id="manual"
-            rows="3"
-            placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
-          ></textarea>
-          <button id="addBtn">加入影片並建立索引</button>
-          <div class="sm" id="addMsg"></div>
-        </div>
-        <div class="box"><select id="vsel"></select></div>
-        <div class="grid">
-          <div>
-            <div class="box"><div id="player"></div></div>
-          </div>
-          <div>
-            <div class="box">
-              <b>🔍 語意搜尋</b>
-              <div class="row">
-                <input id="q" placeholder="例如：什麼是過擬合" /><button
-                  id="sBtn"
-                >
-                  搜尋
-                </button>
-              </div>
-              <div id="sres"></div>
+    <div id="login"><p>正在載入平台…</p></div>
+    <div id="shell" hidden>
+      <aside id="side"></aside>
+      <div id="shade" hidden></div>
+      <main>
+        <header></header>
+        <div id="content">
+          <div id="page"></div>
+          <section id="app" class="hide">
+            <div class="box" id="adminBox">
+              <b>新增影片（教師／管理員）</b>
+              <input id="ytUrl" placeholder="貼上 YouTube 連結" />
+              <textarea
+                id="manual"
+                rows="3"
+                placeholder="（選填）抓不到字幕時，每行貼：mm:ss 字幕內容"
+              ></textarea>
+              <button id="addBtn">加入影片並建立索引</button>
+              <div class="sm" id="addMsg"></div>
             </div>
-            <div class="box">
-              <b>💬 對影片提問</b>
-              <div class="row">
-                <input id="ask" placeholder="用自然語言提問" /><button
-                  id="aBtn"
-                >
-                  提問
-                </button>
+            <div class="box"><select id="vsel"></select></div>
+            <div class="grid">
+              <div>
+                <div class="box"><div id="player"></div></div>
               </div>
-              <div id="answer"></div>
-              <div id="ares"></div>
+              <div>
+                <div class="box">
+                  <b>語意搜尋</b>
+                  <div class="row">
+                    <input id="q" placeholder="例如：什麼是過擬合" /><button
+                      id="sBtn"
+                    >
+                      搜尋
+                    </button>
+                  </div>
+                  <div id="sres"></div>
+                </div>
+                <div class="box">
+                  <b>對影片提問</b>
+                  <div class="row">
+                    <input id="ask" placeholder="用自然語言提問" /><button
+                      id="aBtn"
+                    >
+                      提問
+                    </button>
+                  </div>
+                  <div id="answer"></div>
+                  <div id="ares"></div>
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
         </div>
-      </section>
-    </main>
+      </main>
+    </div>
+    <div role="status" hidden id="notice"></div>
     <script src="/app.js"></script>
-    <script src="https://www.youtube.com/iframe_api"></script>
   </body>
 </html>

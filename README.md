@@ -1,8 +1,42 @@
 # FocusFlow AI 智慧學習平台
 
-第二階段保留 YouTube 影片、手動逐字稿、語意搜尋、Gemini 問答與時間戳回放。示範帳號沒有密碼，僅限私人環境及測試教材。正式帳號功能尚未提供。
+第三階段加入正式帳號與角色審核，保留 YouTube 影片、手動逐字稿、語意搜尋、Gemini 問答與時間戳回放。示範帳號沒有密碼，僅限私人環境及測試教材。正式帳號使用 PostgreSQL，無法使用示範登入。
 
-## 安裝與驗證
+## 第三階段帳號與權限
+
+首次安裝請在根目錄執行 `npm ci`。以下指令預設由主機安全注入設定。任何憑證都不要寫在命令列、原始碼或版本庫中。
+
+1. 備份完整資料庫後，在獨立測試資料庫設定 DATABASE_URL，執行 `npm run db -- migrate`。既有 001 會核對校驗碼，002 建立 ff_users、ff_sessions、ff_resets、ff_audit，不會改寫影片。使用正式環境時，保留第二階段的 JWT_SECRET 設定並關閉 DEMO_LOGIN。
+2. 在受控的初始化工作中提供 ADMIN_CODE、ADMIN_EMAIL 和 ADMIN_PASSWORD，執行 `npm run admin`。這個指令只能建立首位管理員，完成後移除三個初始化變數。請在開放註冊前完成此步驟。
+3. 啟動 `npm start`，選「管理員登入」。一般註冊僅有學生與教師申請。教師待審或退回時只有學生權限。審核人須透過校方資料核對身分，系統未串接校務系統或驗證信箱所有權。核准、改變角色、啟用或停用會撤銷該使用者的登入與重設連結。網站不開放授予管理員權限。
+4. 重設密碼需由部署平台提供 SMTP_URL（smtps 安全連線）、MAIL_FROM 及 APP_URL（完整 HTTPS 網站來源）。連結有效 20 分鐘，限使用一次。未設定時會提示聯絡管理員。登入失敗五次鎖定 15 分鐘，工作階段最長 12 小時，變更密碼會登出所有裝置。
+5. 帳號登入使用 HttpOnly、SameSite=Strict Cookie，正式環境加上 Secure。寫入請求需要相同來源、JSON 與 X-FocusFlow 標頭。個人中心可變更顯示名稱及密碼，編號與信箱唯讀。操作紀錄顯示最近 100 筆。課程隔離尚未完成，目前所有登入者共用影片清單，僅使用已授權的展示教材。
+
+**備份範圍**　原有 `npm run db -- backup` 僅保存教材，未包含帳號與稽核資料。正式使用前請另啟用 PostgreSQL 完整加密備份並在隔離資料庫演練復原。復原後撤銷舊工作階段與密碼重設連結。
+
+## 隔離測試站
+
+透過環境變數提供 LAB_PASSWORD（12 至 128 個字元的獨立測試密碼），執行 `npm run lab`。也可在 Bash 使用下列指令避免密碼出現在歷史紀錄。
+
+```bash
+read -rsp '輸入隔離站測試密碼：' LAB_PASSWORD
+export LAB_PASSWORD
+npm run lab
+unset LAB_PASSWORD
+```
+
+依終端機顯示的本機網址開啟測試站。四個合成帳號共用該次測試密碼，亦可用編號加上 @example.invalid 登入。只有 a01 使用管理員入口。測試站使用記憶體內的 PGlite，停止後資料不保留，與正式資料庫、SMTP、Gemini 隔離。使用 Ctrl+C 結束。
+
+| 編號 | 身分 | 驗證重點 |
+| --- | --- | --- |
+| s01 | 學生 | 影片問答及個人中心 |
+| t01 | 已核准教師 | 教材與影片管理 |
+| t02 | 待審教師 | 核准前僅有學生權限 |
+| a01 | 管理員 | 使用者、教師審核、操作紀錄 |
+
+角色介面截圖位於 [docs/screenshots](docs/screenshots)。圖示採用 Lucide，授權見 [授權文件](public/lucide-LICENSE.txt)。
+
+## 本機示範與驗證
 
 請在專案根目錄使用 Node.js 24（最低 22）。使用鎖定檔安裝。
 
@@ -64,6 +98,6 @@ npm run db -- restore backups/備份檔名.json
 
 ## Render 與健康檢查
 
-render.yaml 使用 Node.js 24、npm ci --omit=dev 和 node server.js。需另外提供已遷移的 DATABASE_URL，JWT_SECRET 由平台產生。正式環境拒絕啟用示範角色，現階段無法在正式模式登入，請勿直接切換現有展示站。若使用獨立私人展示站，請使用開發模式、獨立資料庫與外層存取限制。
+render.yaml 使用 Node.js 24、npm ci --omit=dev 和 node server.js。需另外提供已遷移的 DATABASE_URL，JWT_SECRET 由平台產生。正式環境拒絕啟用示範角色，切換前請先備份、執行遷移並建立首位管理員。若使用獨立私人展示站，請使用開發模式、獨立資料庫與外層存取限制。
 
 GET /api/health 會檢查資料儲存可讀性。正常為 200，故障為 503。此端點不代表 Gemini 或 YouTube 可用。服務未通過檢查時先確認資料庫連線、TLS、權限與遷移版本。正式環境不會自動降級至本機 JSON。應用程式限制每個來源每分鐘 120 次 API 呼叫，計數只在單一執行個體有效。

@@ -1,3 +1,4 @@
+import { accounts } from "./accounts.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import helmet from "helmet";
@@ -9,8 +10,9 @@ import { YoutubeTranscript } from "youtube-transcript";
 
 const app = express();
 export const appServer = app;
-const { port: PORT, secret: SECRET, demo: DEMO_ON } = config(process.env);
-const db = open();
+const { port: PORT, secret: SECRET, demo: requestedDemo } = config(process.env);
+export const db = open();
+const DEMO_ON = requestedDemo && !db.transaction;
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -63,7 +65,11 @@ const DEMO_USERS = {
   student: { name: "小明同學", role: "student" },
 };
 app.get("/api/demo-users", (req, res) =>
-  res.json({ enabled: DEMO_ON, users: DEMO_ON ? DEMO_USERS : {} }),
+  res.json({
+    enabled: DEMO_ON,
+    formal: !!db.transaction,
+    users: DEMO_ON ? DEMO_USERS : {},
+  }),
 );
 app.post("/api/demo-login", (req, res) => {
   if (!DEMO_ON) return res.status(403).json({ error: "Demo 登入未開啟" });
@@ -76,7 +82,7 @@ app.post("/api/demo-login", (req, res) => {
   const token = jwt.sign(u, SECRET, { expiresIn: "12h" });
   res.json({ token, user: u });
 });
-const auth =
+const demoAuth =
   (...roles) =>
   (req, res, next) => {
     try {
@@ -91,6 +97,7 @@ const auth =
     }
   };
 
+const auth = db.transaction ? accounts(app, db) : demoAuth;
 // ---------- Gemini ----------
 async function gpost(path, body) {
   const r = await fetch(`${GL}/${path}`, {
@@ -348,7 +355,9 @@ app.post("/api/videos/:id/ask", auth(), async (req, res) => {
 
 app.use((req, res) => res.status(404).json({ error: "找不到資源" }));
 app.use((err, req, res, next) => {
-  const status = [400, 409, 413].includes(err.status) ? err.status : 500;
+  const status = [400, 401, 403, 409, 413, 503].includes(err.status)
+    ? err.status
+    : 500;
   const messages = {
     400: "請求格式錯誤",
     409: "影片內容衝突",
@@ -357,6 +366,9 @@ app.use((err, req, res, next) => {
   };
   res.status(status).json({ error: err.publicMessage || messages[status] });
 });
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   app.listen(PORT, () => console.log("服務已啟動，連接埠", PORT));
 }

@@ -100,32 +100,40 @@ function postgres(client) {
     }
   }
   return {
+    transaction,
+    query: (sql, args) => client.query(sql, args),
     async migrate() {
-      const sql = fs.readFileSync(
-        new URL("./migrations/001.sql", import.meta.url),
-        "utf8",
-      );
-      const hash = createHash("sha256").update(sql).digest("hex");
-      await transaction(async (c) => {
-        await c.query(
-          "CREATE TABLE IF NOT EXISTS ff_migrations(version integer PRIMARY KEY, checksum text NOT NULL)",
+      for (const version of [1, 2]) {
+        const sql = fs.readFileSync(
+          new URL(`./migrations/00${version}.sql`, import.meta.url),
+          "utf8",
         );
-        await c.query("LOCK TABLE ff_migrations IN EXCLUSIVE MODE");
-        const { rows } = await c.query(
-          "SELECT checksum FROM ff_migrations WHERE version=1",
-        );
-        if (rows.length) {
-          if (rows[0].checksum !== hash) throw Error("遷移檔已變動");
-          return;
-        }
-        for (const statement of sql.split(";"))
-          if (statement.trim()) await c.query(statement);
-        await c.query("INSERT INTO ff_migrations VALUES(1,$1)", [hash]);
-      });
+        const hash = createHash("sha256").update(sql).digest("hex");
+        await transaction(async (c) => {
+          await c.query(
+            "CREATE TABLE IF NOT EXISTS ff_migrations(version integer PRIMARY KEY, checksum text NOT NULL)",
+          );
+          await c.query("LOCK TABLE ff_migrations IN EXCLUSIVE MODE");
+          const { rows } = await c.query(
+            "SELECT checksum FROM ff_migrations WHERE version=$1",
+            [version],
+          );
+          if (rows.length) {
+            if (rows[0].checksum !== hash) throw Error("遷移檔已變動");
+            return;
+          }
+          for (const statement of sql.split(";"))
+            if (statement.trim()) await c.query(statement);
+          await c.query("INSERT INTO ff_migrations VALUES($1,$2)", [
+            version,
+            hash,
+          ]);
+        });
+      }
     },
     health: () =>
       client.query(
-        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id LIMIT 0",
+        "SELECT embedding FROM ff_segments JOIN ff_videos ON video_id=id CROSS JOIN ff_users LIMIT 0",
       ),
     async list() {
       const { rows } = await client.query(
