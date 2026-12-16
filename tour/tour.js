@@ -1,3 +1,4 @@
+import { youtubeId, readCues, chunks, embedUrl } from "./youtube.js";
 const $ = (q) => document.querySelector(q),
   main = $("main"),
   dialog = $("dialog");
@@ -13,7 +14,7 @@ const icon = (n) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="/icons.svg#${n}"/></svg>`;
 const roles = [
   ["student", "graduation-cap", "學生", "觀看課程、搜尋字幕、向助教提問"],
-  ["teacher", "book-open", "教師", "上傳教材、預覽字幕、製作短片"],
+  ["teacher", "book-open", "教師", "上傳教材、匯入 YouTube、製作短片"],
   ["admin", "shield-check", "管理員", "審核教師資格、管理展示課程"],
 ];
 const guides = [
@@ -100,8 +101,20 @@ const stamp = (s) =>
     .map((v) => String(v).padStart(2, "0"))
     .join(":");
 let services = {};
+function scopePicker() {
+  const choices = lessons.flatMap((l, i) =>
+    i < 2
+      ? []
+      : chunks(l.cues).map(
+          (group, j) =>
+            `<option value="${i}:${j}" ${i === active && j === 0 ? "selected" : ""}>${esc(l.title)} · ${stamp(group[0].t)} 至 ${stamp(group.at(-1).t)}</option>`,
+        ),
+  );
+  if (!choices.length) return "";
+  return `<label><input type="checkbox" id="include">同意傳送所選影片名稱與授權字幕（不含影片檔）</label><label>加入雲端分析的範圍<select id="scope">${choices.join("")}<option value="all">全部新增字幕（限 100 段、6000 字）</option></select></label>`;
+}
 function notice() {
-  return `<div class="notice"><strong>${icon("sparkles")} Gemini · 雲端助教</strong><small>使用雲端功能會將問題與公開課程字幕傳給 Google。請勿輸入個資或機密，回答請對照原文。</small>${lessons.length > 2 ? `<label><input type="checkbox" id="include">同意一併傳送本分頁新增的影片名稱與字幕（不含影片檔）</label>` : ""}</div>`;
+  return `<div class="notice"><strong>${icon("sparkles")} Gemini · 雲端助教</strong><small>使用雲端功能會將問題與公開課程字幕傳給 Google。請勿輸入個資或機密，回答請對照原文。</small>${scopePicker()}</div>`;
 }
 function draftEditor(text) {
   return `<label>分鏡與旁白<textarea rows="10">${esc(text)}</textarea></label>${action("save", "下載草稿", "arrow-down")}`;
@@ -116,16 +129,35 @@ async function generate(task) {
     : "";
   if (["ask", "locate"].includes(task) && !question)
     return toast("請先輸入問題或要定位的關鍵字。");
-  const extra = $("#include")?.checked
-    ? lessons.slice(2).map(({ title, cues }) => ({ title, cues }))
-    : [];
+  const indexes = [0, 1],
+    extra = [];
+  if (task === "analysis" && !lessons[active].cues.length)
+    return toast("這部影片還沒有可分析的字幕。");
+  if ($("#include")?.checked) {
+    const scope = $("#scope").value;
+    const [chosen, chunk] = scope.split(":").map(Number);
+    lessons.forEach((l, i) => {
+      if (
+        i < 2 ||
+        !l.cues.length ||
+        (scope !== "all" && chosen !== i) ||
+        (task === "analysis" && i !== active)
+      )
+        return;
+      indexes.push(i);
+      extra.push({
+        title: l.title,
+        cues: scope === "all" ? l.cues : chunks(l.cues)[chunk],
+      });
+    });
+  }
   if (task === "analysis" && active >= 2 && !extra.length)
-    return toast("分析自訂影片前，請先同意傳送字幕。");
+    return toast("請同意傳送字幕並選擇目前影片的分析範圍。");
   const data = {
     task,
     question,
     extra,
-    video: task === "analysis" ? active : 0,
+    video: task === "analysis" ? indexes.indexOf(active) : 0,
     duration: script ? Number($("#duration").value) : 30,
   };
   const buttons = box.querySelectorAll("button,input,select");
@@ -148,7 +180,7 @@ async function generate(task) {
     const sources = result.sources
       .map(
         ({ i, t, title, text }) =>
-          `<article>${action("source:" + i + ":" + t, esc(title) + " · " + stamp(t), "play")}<small>${esc(text)}</small></article>`,
+          `<article>${action("source:" + indexes[i] + ":" + t, esc(title) + " · " + stamp(t), "play")}<small>${esc(text)}</small></article>`,
       )
       .join("");
     output.innerHTML = `${question ? '<p class="bubble">' + esc(question) + "</p>" : ""}<strong>Gemini · ${{ ask: "課程問答", locate: "片段定位", summary: "課程摘要", analysis: "本片字幕分析", script: "短片腳本" }[task]}</strong><p class="aiText">${script && sources ? "已產生草稿，可在下方編輯與下載。" : esc(result.answer)}</p>${sources || "<small>未找到可核對的字幕段落。</small>"}`;
@@ -168,6 +200,94 @@ function realLine() {
       : '<p>僅連結公開課程，不授予管理權限。離開此頁後，分頁內的練習會重設。</p><a class="primary" href="/tour/line/start">使用 LINE 登入</a>'
   }</section>`;
 }
+function youtube() {
+  shell(
+    1,
+    `<div class="heading"><h2>YouTube 教材</h2><a href="#teacher">回到課程</a></div>
+  <div class="layout"><section class="box">
+  <h3>${icon("video")} 匯入影片連結</h3>
+  <small>使用官方嵌入播放器。影片和字幕只加入目前分頁，重新整理後即清除。</small>
+  <form id="ytForm">
+  <label>影片網址<input type="url" name="address" required maxlength="2048" placeholder="https://youtu.be/…" autocomplete="off"></label>
+  <label>影片名稱（選填）<input name="title" maxlength="50" placeholder="例如：資料庫設計"></label>
+  <label>匯入授權字幕（選填）<input type="file" name="captions" accept=".vtt,.srt,.txt"></label>
+  <label>或貼上有時間的逐字稿<textarea rows="5" name="transcript" maxlength="250000" placeholder="00:00 課程介紹&#10;00:08 主鍵與外鍵"></textarea></label>
+  <small>限本人或獲授權的教材。支援 UTF-8 的 SRT、VTT、TXT，最多 250 KB、2000 段。沒有字幕仍可播放。</small>
+  <p role="alert" id="ytError"></p>
+  <button class="primary">${icon("plus")} 加入並觀看</button></form></section>
+  <aside class="box"><h3>${icon("captions")} 如何取得字幕？</h3>
+  <p>自己的影片可在 YouTube 工作室選「字幕」，開啟影片和語言選單後下載 SRT 或 VTT。</p>
+  <p>若影片提供「顯示轉錄稿」，且你有權使用，請保留時間標記並貼上內容。播放器顯示的 CC 不會自動分享給助教。</p>
+  <small>想補上或更新字幕？再次匯入相同網址與新字幕即可。系統不會下載影片或擷取受限字幕。</small></aside></div>`,
+  );
+  const f = $("#ytForm"),
+    error = $("#ytError"),
+    submit = f.querySelector("button");
+  f.captions.onchange = async () => {
+    const file = f.captions.files[0];
+    if (!file) return;
+    error.textContent = "";
+    submit.disabled = true;
+    try {
+      if (
+        !/\.(srt|vtt|txt)$/i.test(file.name) ||
+        file.size > 250000 ||
+        !file.size
+      )
+        throw Error("請選擇 250 KB 以內的 SRT、VTT 或 TXT。");
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        await file.arrayBuffer(),
+      );
+      if (f.captions.files[0] !== file) return;
+      readCues(text);
+      f.transcript.value = text;
+    } catch (e) {
+      error.textContent =
+        e instanceof TypeError ? "請使用 UTF-8 格式。" : e.message;
+      f.captions.value = "";
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    try {
+      const id = youtubeId(f.address.value);
+      if (!id)
+        throw Error("請使用有效的 YouTube 影片網址，例如分享連結或 Shorts。");
+      const previous = lessons.find((l) => l.youtube === id);
+      const raw = f.transcript.value.trim();
+      const cues = raw ? readCues(raw) : previous?.cues || [];
+      const title =
+        f.elements.namedItem("title").value.trim() ||
+        previous?.title ||
+        "YouTube · " + id;
+      const entry = {
+        title,
+        cues,
+        youtube: id,
+        desc:
+          "YouTube · " +
+          (cues.length ? cues.length + " 段自備字幕" : "未提供逐字稿"),
+      };
+      if (previous) Object.assign(previous, entry);
+      else lessons.push(entry);
+      active = lessons.indexOf(previous || entry);
+      location.hash = "#student";
+      toast(previous ? "已更新影片" : "已加入 YouTube 影片");
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  };
+}
+function player(l) {
+  if (!l.youtube)
+    return `<video id="lesson" src="${l.url}" controls playsinline preload="metadata"></video>`;
+  return `<iframe title="${esc(l.title)}" id="lesson" src="${embedUrl(l.youtube)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <small>若影片限制嵌入或自動播放，請按播放或<a id="external" href="https://www.youtube.com/watch?v=${l.youtube}" target="_blank" rel="noopener">前往 YouTube 觀看 ↗</a></small>`;
+}
+
 function student() {
   if (archived)
     return shell(
@@ -179,7 +299,7 @@ function student() {
     0,
     `<div class="heading"><h2>資料庫管理</h2><a href="#line">${icon("send")} LINE 助教</a></div><div class="layout"><section class="box">
  <div class="tabs">${lessons.map((v, i) => `<button class="${i === active ? "current" : ""}" data-do="pick:${i}">${i + 1}. ${esc(v.title)}</button>`).join("")}</div>
- <video id="lesson" src="${l.url}" controls playsinline preload="metadata"></video><h3>${esc(l.title)}</h3><small>${esc(l.desc)}</small>
+ ${player(l)}<h3>${esc(l.title)}</h3><small>${esc(l.desc)}</small>
  <div class="between"><span id="progress"></span>${action("resume", "接續觀看", "history")}</div></section>
  <aside class="box"><div class="tabs">${action("captions", "逐字稿", "captions")}${action("ask", "智慧問答", "sparkles")}</div>
  <section id="captions"><input id="search" type="search" aria-label="搜尋逐字稿" placeholder="搜尋這部影片的逐字稿"><div id="cues"></div></section>
@@ -187,7 +307,8 @@ function student() {
   );
   const video = $("#lesson");
   function progress() {
-    $("#progress").textContent = "上次位置　" + stamp(l.pos || 0);
+    $("#progress").textContent =
+      (l.youtube ? "上次定位　" : "上次位置　") + stamp(l.pos || 0);
     $("[data-do=resume]").disabled = !l.pos;
   }
   progress();
@@ -199,6 +320,12 @@ function student() {
   const search = $("#search");
   search.oninput = () => {
     const q = search.value.trim();
+    if (!l.cues.length) {
+      search.disabled = true;
+      $("#cues").innerHTML =
+        '<p>尚無授權字幕。可以播放影片，補上字幕後即可搜尋與分析。</p><a href="#youtube">匯入同一網址及字幕</a>';
+      return;
+    }
     $("#cues").innerHTML =
       l.cues
         .filter((c) => c.text.includes(q))
@@ -231,8 +358,23 @@ function panel(name) {
 }
 function jump(t) {
   const v = $("#lesson");
-  v.currentTime = t;
-  v.play().catch(() => toast("請按播放器的播放鍵"));
+  if (!v) return;
+  const l = lessons[active];
+  if (l.youtube) {
+    l.pos = t;
+    v.src = embedUrl(l.youtube, t, true);
+    $("#external").href =
+      "https://www.youtube.com/watch?v=" +
+      l.youtube +
+      "&t=" +
+      Math.floor(t) +
+      "s";
+    $("#progress").textContent = "上次定位　" + stamp(t);
+    $("[data-do=resume]").disabled = false;
+  } else {
+    v.currentTime = t;
+    v.play().catch(() => toast("請按播放器的播放鍵"));
+  }
   if (innerWidth < 840) v.scrollIntoView({ block: "center" });
 }
 function answer(q) {
@@ -269,7 +411,7 @@ function answer(q) {
 function teacher() {
   shell(
     1,
-    `<div class="heading"><h2>資料庫管理</h2><a href="#short">${icon("sparkles")} AI 教學短片</a></div><div class="layout"><section class="box"><h3>${icon("video")} 上傳教學影片</h3>
+    `<div class="heading"><h2>資料庫管理</h2><a href="#short">${icon("sparkles")} AI 教學短片</a></div><div class="layout"><section class="box"><h3>${icon("video")} 上傳教學影片</h3><div class="tabs"><a class="primary" href="#youtube">${icon("plus")} 匯入 YouTube</a></div>
  <small>影片檔只在本機預覽。自訂字幕預設留在分頁，使用雲端助教時可選擇傳送。請使用有授權的教材。</small>
  <form id="upload"><label>影片名稱<input name="title" required maxlength="50" placeholder="例如：資料表設計"></label><label>選擇影片 · MP4 或 WebM，最多 512 MiB<input type="file" name="file" required accept="video/mp4,video/webm"></label>
  <video id="preview" controls playsinline hidden></video>
@@ -387,7 +529,7 @@ function render() {
   clearPreview();
   if (dialog.open) dialog.close();
   const key = location.hash.slice(1);
-  const page = { student, teacher, admin, short, line };
+  const page = { student, teacher, admin, short, line, youtube };
   const play = key.match(/^play\/([01])\/(0|8|16)$/);
   if (play && !archived) {
     active = Number(play[1]);
@@ -496,7 +638,10 @@ document.addEventListener("click", (e) => {
 });
 Promise.all([
   fetch("/lessons.json").then((r) => r.json()),
-  fetch("/api/tour/status", { cache: "no-store" })
+  fetch("/api/tour/status", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(5000),
+  })
     .then((r) => r.json())
     .catch(() => ({})),
 ])

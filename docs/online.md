@@ -1,12 +1,20 @@
-# FocusFlow AI v1.3.0 展示站設定
+# FocusFlow AI v1.4.0 展示站設定
 
 ## Render 部署與驗收
 
 1. 在 [Render](https://dashboard.render.com/) 只選 **focusflow-ai-showcase**。確認分支為 `showcase/public-1.1`、Free、Docker、Docker Command 為 `node online.js` 或使用映像檔預設指令，Health Check Path 為 `/api/health`。不要修改 main、原本網站或正式資料庫。
 2. 先在 [Google AI Studio](https://aistudio.google.com/api-keys) 確認金鑰所屬專案為免費層，未啟用付費；若無法確認，先停止部署。限制此金鑰僅可使用 Generative Language API。不要把密鑰交給瀏覽器、聊天室、日誌或版本庫。
-3. 在 Render 的 Environment 確認已有 `GEMINI_API_KEY`，不必重新輸入。其餘為選填。若 Events 尚未部署此版，選 Manual Deploy → Deploy latest commit。Live 後在服務的 HTTPS 網址加上 `/api/health`，確認 version 為 1.3.0、mode 為 tour。開啟 `/api/tour/status`，gemini 為 true 只表示有設定，尚未驗證服務可用性。
+3. 在 Render 的 Environment 確認已有 `GEMINI_API_KEY`，不必重新輸入。其餘為選填。若 Events 尚未部署此版，選 Manual Deploy → Deploy latest commit。Live 後在服務的 HTTPS 網址加上 `/api/health`，確認 version 為 1.4.0、mode 為 tour。開啟 `/api/tour/status`，gemini 為 true 只表示有設定，尚未驗證服務可用性。
 4. 用無痕視窗開啟學生 → 智慧問答，輸入「為什麼不能把姓名作為主鍵？」並按提問。確認收到 Gemini 回答，點來源核對原始字幕。按課程摘要、分析本片，輸入「參照另一張表」後按定位片段。教師 → AI 教學短片 → 選秒數 → 生成教學腳本，可編輯下載。每個雲端操作各計一次。請人工核對內容與分鏡時長。
 5. 確認本機搜尋、六部教學影片及角色體驗可用，`/api/admin/users` 應為 404。管理員體驗只操作分頁資料。不要將受保護的 protected.js 設為公開站入口。
+
+## 展示站啟動檢查
+
+沿用原有服務及網址。根目錄為儲存庫根目錄，Dockerfile Path 為 `./Dockerfile`，預設最後一個建置階段為 showcase。不需手動設定 PORT，不要選擇 protected 或設定資料庫遷移當作啟動命令。若 Docker Command 曾被覆寫，請在既有展示站確認為 `node online.js`。不要對原站套用 render.yaml。
+
+日誌依序顯示「開始啟動 v1.4.0」、「已監聽」及「首頁與 /api/health 已就緒」。剛開埠時可短暫收到 503。就緒表示核心路由及首頁檔案可用。Gemini、Neon、LINE 不參與健康檢查。若沒有第一行，請檢查 Events 的提交及映像檔、Docker Command、執行階段錯誤。若已就緒仍逾時，請比對日誌記錄的埠號與 Render 指派值，核對 Health Check Path 和服務事件，勿分享環境變數。
+
+YouTube 確認方式為教師 → 匯入 YouTube → 輸入具嵌入權限的網址，貼上本人或授權字幕 → 加入並觀看。點播放、測試逐字稿時間，勾選同意及範圍後，再按分析本片。官方播放器內的 CC 不能直接當作可取用的文字。手機若限制自動播放，需手動按播放。
 
 ## 模型與免費上限
 
@@ -54,4 +62,4 @@ GRANT SELECT, INSERT, UPDATE ON public.ff_tour_usage TO ff_tour_meter;
 
 ## 本機驗證
 
-執行 npm ci、npm test。安裝 Chromium、Python Playwright 與 FFmpeg 後，先以不含外部憑證的環境執行 `PORT=4381 node online.js`，另一終端執行 `python3 scripts/tour-test.py` 與 `python3 scripts/tour-ai-test.py`。後者攔截雲端請求，驗證操作與錯誤處理，不會呼叫正式服務。
+執行 npm ci、npm test。安裝 Chromium、Python Playwright 與 FFmpeg 後，先以不含外部憑證的環境執行 `PORT=4381 node online.js`，另一終端執行 `python3 scripts/tour-test.py` 、`python3 scripts/tour-ai-test.py` 與 `python3 scripts/tour-youtube-test.py`。後兩者攔截雲端請求，驗證操作與錯誤處理，不會呼叫正式服務。

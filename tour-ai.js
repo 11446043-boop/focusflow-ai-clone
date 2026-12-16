@@ -124,7 +124,8 @@ function prepare(body) {
     let last = -1;
     const cues = item.cues.map((c) => {
       check(
-        Number.isInteger(c?.t) &&
+        Number.isFinite(c?.t) &&
+          c.t >= 0 &&
           c.t > last &&
           c.t < 600000 &&
           typeof c.text === "string" &&

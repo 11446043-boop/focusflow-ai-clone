@@ -5,7 +5,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp } from "../online.js";
+import { createApp } from "../tour-app.js";
 import { createTutor } from "../tour-ai.js";
 const question = { task: "ask", question: "什麼是外鍵？" };
 const reply = (sources = [4]) =>

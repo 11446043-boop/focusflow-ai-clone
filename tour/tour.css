@@ -756,3 +756,42 @@ main:focus-visible {
 [aria-busy="true"] [aria-live] {
   color: var(--violet);
 }
+iframe#lesson {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  min-height: 200px;
+  border: 0;
+  border-radius: 14px;
+  background: #101732;
+  margin: 12px 0;
+}
+#external,
+#cues a {
+  color: var(--violet);
+  text-decoration: underline;
+  padding: 6px;
+}
+#scope {
+  display: block;
+  font: inherit;
+  border-radius: 10px;
+  width: 100%;
+  padding: 10px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+#ytError {
+  color: var(--violet);
+  font-weight: 650;
+}
+#ytForm input[type="file"] {
+  font-size: 14px;
+}
+#ytForm button {
+  width: 100%;
+}
+#ytForm small {
+  margin-top: 8px;
+}

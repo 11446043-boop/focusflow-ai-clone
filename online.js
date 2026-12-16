@@ -1,70 +1,48 @@
-// 公開站只載入展示教材與選配服務，不載入正式帳號、資料庫或管理 API。
-import { createTutor, mountTutor } from "./tour-ai.js";
-import { mountLine } from "./tour-line.js";
-import express from "express";
-import helmet from "helmet";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { lessons } from "./scripts/lessons.js";
-const path = (name) => fileURLToPath(new URL(name, import.meta.url));
-export function createApp(options = {}) {
-  const app = express();
-  if ((options.env || process.env).RENDER === "true") app.set("trust proxy", 1);
-  app.disable("x-powered-by");
-  app.use(
-    helmet({
-      contentSecurityPolicy: {
-        directives: {
-          "default-src": ["'self'"],
-          "media-src": ["'self'", "blob:"],
-          "img-src": ["'self'", "data:"],
-          "script-src": ["'self'"],
-          "style-src": ["'self'"],
-          "form-action": ["'none'"],
-          "upgrade-insecure-requests":
-            process.env.NODE_ENV === "production" ? [] : null,
-        },
-      },
-    }),
+// 展示站唯一啟動入口。先建立監聽，核心路由可用後才通過健康檢查。
+import { createServer } from "node:http";
+import { access } from "node:fs/promises";
+
+const start = performance.now();
+function log(message) {
+  console.log(
+    `[展示站 +${Math.round(performance.now() - start)}ms] ${message}`,
   );
-  app.get("/api/health", (_, res) =>
-    res.json({ ok: true, version: "1.3.0", mode: "tour" }),
-  );
-  const tutor = createTutor(options);
-  mountTutor(app, tutor, express.json({ limit: "48kb", inflate: false }));
-  mountLine(
-    app,
-    tutor,
-    express.raw({ type: "application/json", limit: "128kb", inflate: false }),
-    options,
-  );
-  app.get("/lessons.json", (_, res) => res.json(lessons));
-  for (const name of [
-    "mark.svg",
-    "icons.svg",
-    "app.webmanifest",
-    "icon192.png",
-    "icon512.png",
-    "offline.html",
-    "sw.js",
-    "lucide-LICENSE.txt",
-  ]) {
-    app.get("/" + name, (_, res) => res.sendFile(path("./public/" + name)));
-  }
-  for (const name of ["0.webm", "1.webm", "recap.mp4"]) {
-    app.get("/media/" + name, (_, res) =>
-      res.sendFile(path("./scripts/media/" + name)),
-    );
-  }
-  app.use(express.static(path("./tour"), { redirect: false }));
-  app.use((_, res) => res.status(404).json({ error: "展示站沒有此資源" }));
-  app.use((err, req, res, next) => {
-    if (res.headersSent) return next(err);
-    res.status(err.status === 416 ? 416 : 400).end();
-  });
-  return app;
 }
-export const app = createApp();
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  app.listen(Number(process.env.PORT || 3000), "0.0.0.0", () =>
-    console.log("FocusFlow AI 免登入展示站 v1.3.0 已啟動"),
+function fail(stage, error) {
+  const code = String(error?.code || "");
+  console.error(
+    `[展示站] ${stage}失敗 ${/^[A-Z0-9_]{1,50}$/.test(code) ? code : "請確認映像檔與啟動指令"}`,
   );
+  process.exit(1);
+}
+const port = Number(process.env.PORT || 10000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) fail("連接埠設定");
+let app;
+const server = createServer((req, res) => {
+  if (app) return app(req, res);
+  res.writeHead(503, { "Retry-After": "1", "Cache-Control": "no-store" });
+  res.end();
+});
+server.on("error", (err) => fail("監聽", err));
+log("開始啟動 v1.4.0");
+server.listen(port, "0.0.0.0", async () => {
+  log(`已監聽 0.0.0.0:${port}`);
+  const timeout = setTimeout(() => fail("載入核心逾時"), 15000);
+  try {
+    await Promise.all(
+      ["index.html", "tour.js", "tour.css", "youtube.js", "lesson0.mp4"].map(
+        (file) => access(new URL("./tour/" + file, import.meta.url)),
+      ),
+    );
+    app = (await import("./tour-app.js")).app;
+    clearTimeout(timeout);
+    log("首頁與 /api/health 已就緒");
+  } catch (error) {
+    fail("載入核心", error);
+  }
+});
+process.on("SIGTERM", () => {
+  log("收到停止通知");
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+});

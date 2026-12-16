@@ -32,7 +32,7 @@ if [[ ${TEST_TLS:-0} == 1 ]]; then
  export SHOWCASE_DATABASE_URL="${SHOWCASE_DATABASE_URL}?sslmode=require&channel_binding=require"
 fi
 launch(){
- docker run -d --rm --name "$app" --network "container:$db" --memory 512m --cpus 0.5 -e DEMO_LOGIN=false -e JWT_SECRET -e SHOWCASE_DATABASE_URL -e SHOWCASE_GATE "${tls[@]}" "$@" ff-preview:1.2 node protected.js >/dev/null
+ docker run -d --rm --name "$app" --network "container:$db" --memory 512m --cpus 0.5 -e DEMO_LOGIN=false -e JWT_SECRET -e SHOWCASE_DATABASE_URL -e SHOWCASE_GATE "${tls[@]}" "$@" ff-protected:1.4 node protected.js >/dev/null
  for i in {1..50}; do
  if docker exec "$app" node -e 'fetch("http://127.0.0.1:3000/api/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' 2>/dev/null; then return; fi
  docker logs "$app" > /dev/null || return 1

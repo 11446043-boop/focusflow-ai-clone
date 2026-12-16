@@ -1,4 +1,4 @@
-import { app } from "../online.js";
+import { app } from "../tour-app.js";
 import { once } from "node:events";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";

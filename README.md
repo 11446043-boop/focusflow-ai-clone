@@ -1,12 +1,18 @@
 # FocusFlow AI 智慧學習平台
 
-**資訊管理系專題 · v1.3.0**　[免登入體驗](#在自己的電腦試用) · [展示部署](docs/online.md) · [前一版受保護系統](docs/v11.md)
+**資訊管理系專題 · v1.4.0**　[免登入體驗](#在自己的電腦試用) · [展示部署](docs/online.md) · [前一版受保護系統](docs/v11.md)
 
 想複習「學號為什麼不能重複」，可以直接在逐字稿搜尋「學號」，點時間戳跳回第 16 秒。學生、教師與管理員各有一個體驗入口，不需要帳號、學號或密碼。
 
 ![免登入展示首頁](docs/v12/home-1440.png)
 
-## v1.3 雲端助教
+## YouTube 與授權字幕
+
+教師 → 匯入 YouTube → 貼上影片網址，可選填標題、上傳 SRT、VTT、TXT，或貼上有時間的逐字稿，然後按「加入並觀看」。支援一般影片、短網址、Shorts 和直播連結。請使用允許嵌入且獲授權的教材。若影片限制播放，可用「前往 YouTube 觀看」。
+
+影片使用 YouTube 隱私權強化模式。只取影片識別碼，不下載影片或自動抓取字幕。自備字幕可搜尋、定位，也可以在「智慧問答」勾選同意後指定分析範圍。長片每段最多 100 句、6000 字。未勾選時雲端助教僅使用內建教材。YouTube 的接續觀看以最後選取的字幕時間為準，播放器依整秒及影片關鍵影格定位。重新整理將清除本分頁匯入的資料。
+
+## 雲端助教
 
 學生選「智慧問答」可提問、摘要全課、分析當前影片字幕、定位片段，再按來源時間跳轉。教師選「AI 教學短片」可由 Gemini 產生 30、60 或 90 秒分鏡，編輯後下載文字。影片仍為預製範例。LINE 登入為自願選項，不授予後台權限。
 
@@ -61,6 +67,6 @@ node scripts/tour-local.mjs
 
 - 安裝 FFmpeg 後執行 `npm test`，涵蓋既有系統、免登入入口、管理隔離、分段播放和影音格式。
 - 啟動 `PORT=4381 node online.js` 後執行 `python scripts/tour-test.py`，需 Linux、Chromium 及 Python Playwright。`scripts/guides.py` 可重製教學，另需中文字型和 FFmpeg。
-- Docker 使用 `docker build -t ff-preview:1.3 .`。受保護版回歸測試使用 `TEST_TLS=1 bash scripts/check-online.sh`，僅在隔離容器初始化暫存資料庫。
+- 展示站以 `docker build -t ff-preview:1.4 .` 建置，再以 `bash scripts/check-tour.sh` 測試兩種實際啟動方式。受保護版先執行 `docker build --target protected -t ff-protected:1.4 .`，回歸測試使用 `TEST_TLS=1 bash scripts/check-online.sh`，僅在隔離容器初始化暫存資料庫。
 
 舊報告保留原版本識別碼。請勿上傳真實學生資料、密碼或金鑰。
