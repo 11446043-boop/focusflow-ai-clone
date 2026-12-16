@@ -9,5 +9,6 @@ COPY migrations ./migrations
 RUN chmod a+r *.js package*.json && chmod -R a+rX public migrations
 USER node
 ENV NODE_ENV=production
-CMD ["node","server.js"]
+CMD ["node","online.js"]
 COPY --chown=node:node scripts ./scripts
+COPY --chown=node:node tour ./tour

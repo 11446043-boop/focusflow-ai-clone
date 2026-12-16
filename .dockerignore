@@ -11,3 +11,6 @@
 !scripts/media/
 !scripts/media/*.webm
 !scripts/media/recap.mp4
+
+!tour/
+!tour/**

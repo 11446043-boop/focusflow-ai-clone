@@ -8,20 +8,3 @@ services:
     plan: free
     autoDeployTrigger: "off"
     healthCheckPath: /api/health
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DEMO_LOGIN
-        value: "false"
-      - key: SHOWCASE_DATABASE_URL
-        sync: false
-      - key: JWT_SECRET
-        generateValue: true
-      - key: SHOWCASE_GATE
-        generateValue: true
-      - key: SHOWCASE_STUDENT
-        generateValue: true
-      - key: SHOWCASE_TEACHER
-        generateValue: true
-      - key: SHOWCASE_ADMIN
-        generateValue: true

@@ -82,7 +82,7 @@ test("分階段失敗只呈現安全訊息，拒絕同時指定其他資料庫",
     [{ SHOWCASE_DATABASE_URL: base + "?secret=" + randomUUID() }, /展示庫網址/],
     [{ JWT_SECRET: randomUUID() }, /入口密碼/],
   ]) {
-    const r = spawnSync(process.execPath, ["online.js"], {
+    const r = spawnSync(process.execPath, ["protected.js"], {
       env: {
         NODE_ENV: "production",
         DEMO_LOGIN: "false",

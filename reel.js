@@ -9,7 +9,7 @@ import { requireOK, staff } from "./media.js";
 import { videoList } from "./courses.js";
 let worker,
   busy = false;
-async function speak(text) {
+export async function speak(text) {
   if (!worker) {
     const mod = await init();
     worker = new mod.eSpeakNGWorker();
