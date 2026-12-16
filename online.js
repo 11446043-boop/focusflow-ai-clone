@@ -1,12 +1,13 @@
 import express from "express";
-import { timingSafeEqual, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
+import { parseCookie } from "cookie";
 import { fileURLToPath } from "node:url";
 import { register } from "./accounts.js";
 import { fixtures } from "./scripts/course-fixtures.js";
 import { addLessons, exemplars, lessons } from "./scripts/lessons.js";
 
 const env = process.env;
-const digest = (s) => createHash("sha256").update(s).digest();
+const digest = (s) => createHash("sha256").update(s).digest("hex");
 import { showcaseURL, checkSecrets, failure } from "./showcase-db.js";
 import { once } from "node:events";
 let stage = "執行環境";
@@ -120,28 +121,40 @@ async function start() {
     ]),
   );
   appServer.locals.restricted = true;
-  const gate = digest(
-    "Basic " + Buffer.from("focusflow:" + env.SHOWCASE_GATE).toString("base64"),
-  );
+  const publicFiles = new Set([
+    "/", "/index.html", "/404.html", "/offline.html", "/app.webmanifest",
+    "/app.js", "/courses.js", "/experience.js", "/pwa.js", "/shorts.js",
+    "/showcase.js", "/studio.js", "/sw.js", "/theme.js", "/tools.js",
+    "/courses.css", "/design.css", "/studio.css", "/style.css",
+    "/atlas.svg", "/horizon.svg", "/icons.svg", "/mark.svg", "/orbit.svg",
+    "/wave.svg", "/icon192.png", "/icon512.png", "/lucide-LICENSE.txt",
+  ]);
   const outer = express();
   outer.disable("x-powered-by");
   outer.set("trust proxy", 1);
-  outer.use((req, res, next) => {
+  outer.use(async (req, res, next) => {
     res.set("X-Robots-Tag", "noindex, nofollow");
     res.set("Cache-Control", "private, no-store");
-    if (
-      (req.method === "GET" && req.path === "/api/health") ||
-      (req.method === "POST" && req.path === "/line/webhook")
-    )
-      return next();
-    if (!timingSafeEqual(gate, digest(req.get("authorization") || "")))
-      return res
-        .set("WWW-Authenticate", 'Basic realm="FocusFlow", charset="UTF-8"')
-        .status(401)
-        .end();
     if (/^\/api\/(register|forgot|reset)\/?$/i.test(req.path))
       return res.status(403).json({ error: "展示站不開放此操作" });
-    next();
+    if (
+      (["GET", "HEAD"].includes(req.method) && publicFiles.has(req.path)) ||
+      (req.method === "GET" && ["/api/health", "/api/demo-users"].includes(req.path)) ||
+      (req.method === "POST" && ["/api/login", "/api/admin/login", "/api/logout", "/line/webhook"].includes(req.path))
+    ) return next();
+    const token = parseCookie(req.headers.cookie || "")["__Host-ff"];
+    if (!token || !/^[a-f0-9]{64}$/.test(token))
+      return res.status(401).json({ error: "請先登入" });
+    try {
+      const { rows } = await db.query(
+        "SELECT 1 FROM ff_sessions JOIN ff_users ON uid=id WHERE digest=$1 AND expires>now() AND active",
+        [digest(token)],
+      );
+      if (!rows.length) return res.status(401).json({ error: "請重新登入" });
+      next();
+    } catch {
+      return res.status(503).json({ error: "登入服務暫時無法使用" });
+    }
   });
   outer.use(appServer);
   step("啟動 HTTP 服務");
