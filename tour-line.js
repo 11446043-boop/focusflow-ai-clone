@@ -2,6 +2,8 @@ import {
   createHash,
   randomBytes,
   createHmac,
+  createCipheriv,
+  createDecipheriv,
   timingSafeEqual,
 } from "node:crypto";
 import { parseCookie } from "cookie";
@@ -12,6 +14,9 @@ const cookie = (req, name) =>
   parseCookie(req.headers.cookie || "")["__Host-" + name];
 const flags = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
 const loginHost = "https://api.line.me/oauth2/v2.1/";
+const loginWindow = 10 * 60 * 1000;
+// 只記錄固定分類與 HTTP 狀態，不記錄授權碼、憑證、Cookie 或 LINE 使用者資料。
+const lineFailure = (reason) => Object.assign(new Error("LINE login failed"), { reason });
 function validBase(value) {
   try {
     const url = new URL(value);
@@ -28,18 +33,39 @@ export function mountLine(
   { env = process.env, request = fetch, now = Date.now } = {},
 ) {
   const {
-    TOUR_URL: base,
-    LINE_LOGIN_ID: id,
-    LINE_LOGIN_SECRET: secret,
     LINE_SECRET: key,
     LINE_TOKEN: token,
   } = env;
+  const base = String(env.TOUR_URL || "").trim().replace(/\/$/, ""),
+    id = String(env.LINE_LOGIN_ID || "").trim(),
+    secret = String(env.LINE_LOGIN_SECRET || "").trim();
   const login = Boolean(validBase(base) && id && secret);
   const messaging = Boolean(login && key && token);
   const callback = base + "/tour/line/callback";
   const pending = new Map(),
+    used = new Map(),
     linked = new Map(),
     seen = new Map();
+  // 將短效登入狀態加密並綁定 state，Render 重啟後亦可安全完成回呼。
+  const flowKey = createHmac("sha256", secret).update("focusflow-line-flow-v1").digest();
+  function seal(state, flow) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", flowKey, iv);
+    cipher.setAAD(Buffer.from(state));
+    const body = Buffer.concat([cipher.update(JSON.stringify(flow), "utf8"), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+  }
+  function unseal(state, value) {
+    if (!value || value.length > 1024) return null;
+    try {
+      const raw = Buffer.from(value, "base64url");
+      const decipher = createDecipheriv("aes-256-gcm", flowKey, raw.subarray(0, 12));
+      decipher.setAAD(Buffer.from(state));
+      decipher.setAuthTag(raw.subarray(12, 28));
+      const flow = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
+      return typeof flow.nonce === "string" && typeof flow.verifier === "string" && Number.isFinite(flow.expires) ? flow : null;
+    } catch { return null; }
+  }
   function clean(map) {
     for (const [k, v] of map) if (v.expires <= now()) map.delete(k);
   }
@@ -64,11 +90,12 @@ export function mountLine(
     clean(pending);
     if (pending.size >= 500)
       return res.status(429).send("登入人數較多，請稍後再試。");
-    const state = random(),
-      nonce = random(),
+    const state = randomBytes(32).toString("hex"),
+      nonce = randomBytes(32).toString("hex"),
       verifier = random();
-    pending.set(state, { nonce, verifier, expires: now() + 300000 });
-    res.cookie("__Host-tour-state", state, { ...flags, maxAge: 300000 });
+    const flow = { nonce, verifier, expires: now() + loginWindow };
+    pending.set(state, { expires: flow.expires });
+    res.cookie("__Host-tour-flow-" + state, seal(state, flow), { ...flags, maxAge: loginWindow });
     const params = new URLSearchParams({
       response_type: "code",
       client_id: id,
@@ -82,24 +109,40 @@ export function mountLine(
     res.redirect("https://access.line.me/oauth2/v2.1/authorize?" + params);
   });
   async function exchange(path, fields) {
-    const r = await request(loginHost + path, {
-      method: "POST",
-      redirect: "error",
-      body: new URLSearchParams(fields),
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!r.ok) throw Error();
-    return r.json();
+    let r;
+    try {
+      r = await request(loginHost + path, {
+        method: "POST",
+        redirect: "error",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(fields),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch { throw lineFailure(path + "-network"); }
+    if (!r.ok) {
+      const response = await r.json().catch(() => ({}));
+      const kind = ["invalid_client", "invalid_grant", "invalid_request", "unauthorized_client"].includes(response?.error) ? response.error : "http-" + r.status;
+      throw lineFailure(path + "-" + kind);
+    }
+    try { return await r.json(); } catch { throw lineFailure(path + "-response"); }
   }
   app.get("/tour/line/callback", async (req, res) => {
     const { state, code } = req.query;
-    const flow = pending.get(state);
-    const fail = () => res.redirect("/#line-error");
-    if (!flow || state !== cookie(req, "tour-state")) return fail();
+    const fail = (reason) => {
+      console.warn("[LINE Login] " + reason);
+      return res.redirect("/#line-error/" + reason);
+    };
+    if (typeof state !== "string" || !/^[a-f0-9]{64}$/.test(state)) return fail("state");
+    clean(used);
+    if (used.has(state)) return fail("used");
+    const flow = unseal(state, cookie(req, "tour-flow-" + state));
+    if (!flow) return fail("state");
     pending.delete(state);
-    res.clearCookie("__Host-tour-state", flags);
-    if (flow.expires <= now() || typeof code !== "string" || !code)
-      return fail();
+    res.clearCookie("__Host-tour-flow-" + state, flags);
+    if (flow.expires <= now()) return fail("expired");
+    if (req.query.error || typeof code !== "string" || !code) return fail("authorization");
+    if (used.size >= 5000) return fail("busy");
+    used.set(state, { expires: flow.expires });
     try {
       const tokens = await exchange("token", {
         grant_type: "authorization_code",
@@ -109,7 +152,7 @@ export function mountLine(
         client_secret: secret,
         code_verifier: flow.verifier,
       });
-      if (!tokens.id_token) return fail();
+      if (typeof tokens?.id_token !== "string" || !tokens.id_token) return fail("token-response");
       const claim = await exchange("verify", {
         id_token: tokens.id_token,
         client_id: id,
@@ -122,18 +165,18 @@ export function mountLine(
         !(claim.exp * 1000 > now()) ||
         !claim.sub
       )
-        return fail();
+        return fail("identity");
       const who = hash(claim.sub),
         sid = random();
       clean(linked);
       linked.delete(cookie(req, "tour-session"));
       for (const [k, s] of linked) if (s.who === who) linked.delete(k);
-      if (linked.size >= 500) return fail();
+      if (linked.size >= 500) return fail("busy");
       linked.set(sid, { who, expires: now() + 3600000 });
       res.cookie("__Host-tour-session", sid, { ...flags, maxAge: 3600000 });
       res.redirect("/#line");
-    } catch {
-      return fail();
+    } catch (error) {
+      return fail(error?.reason || "unexpected");
     }
   });
   app.post("/tour/line/logout", (req, res) => {

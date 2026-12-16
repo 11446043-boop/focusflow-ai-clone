@@ -231,7 +231,7 @@ function realLine() {
   if (!services.login) return "";
   return `<section class="box phone realLine"><h3>LINE 登入 · 選用</h3>${
     services.linked
-      ? `<p>已驗證 LINE 身分，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>可私訊「選片 1」、「摘要」、「心智圖」、「測驗」、「答案 1」或「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
+      ? `<p role="status">✓ LINE 已登入成功，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>可私訊「選片 1」、「摘要」、「心智圖」、「測驗」、「答案 1」或「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
       : '<p>僅連結公開課程，不授予管理權限。離開此頁後，分頁內的練習會重設。</p><a class="primary" href="/tour/line/start">使用 LINE 登入</a>'
   }</section>`;
 }
@@ -561,10 +561,23 @@ function short() {
   );
   $("#scriptVideo").onchange = (e) => {active = Number(e.target.value); short();};
 }
-function line() {
+function line(error = "") {
+  const errors = {
+    state: "登入驗證未保留，可能使用了不同瀏覽器或登入頁面已失效。請在原本的瀏覽器重新登入。",
+    expired: "LINE 登入已逾時，請重新掃碼。",
+    used: "這次登入已處理過，請重新登入。",
+    authorization: "LINE 未完成授權，請重新登入並同意授權。",
+    "token-invalid_client": "LINE Login 頻道 ID 或 Channel secret 需要確認。請聯絡平台管理者。",
+    "token-unauthorized_client": "LINE Login 頻道授權設定需要確認。請聯絡平台管理者。",
+    "token-invalid_grant": "LINE 回傳的登入憑證已失效或設定不符。請重新登入。",
+    identity: "LINE 身分驗證未通過。請聯絡平台管理者。",
+    busy: "登入人數較多，請稍後重試。",
+  };
+  const message = error ? (Object.hasOwn(errors, error) ? errors[error] : "LINE 登入暫時未完成，請稍後重試或聯絡平台管理者。") : "";
+  const notice = message ? `<section class="box" role="alert"><h3>LINE 登入未完成</h3><p>${esc(message)}</p><small>診斷代碼：${esc(error)}</small></section>` : "";
   shell(
     0,
-    `<div class="heading"><h2>LINE 智慧助教</h2><a href="#student">回到課程</a></div>${realLine()}<section class="box phone"><h3>${icon("bot")} FocusFlow 助教</h3><small>操作模擬 · 不連線至 LINE 或 Gemini，不需真實帳號。</small><div id="chat">${lines.join("")}</div><div class="tabs">${!linked ? action("link", "模擬綁定", "check") : !selected ? action("select", "選課 IM301", "book-open") : action("askline", "主鍵是什麼？", "send") + action("reset", "重新體驗", "history")}</div>${selected ? '<form id="message"><input placeholder="輸入課內問題" aria-label="私訊" maxlength="120" required><button>送出</button></form>' : ""}</section>`,
+    `<div class="heading"><h2>LINE 智慧助教</h2><a href="#student">回到課程</a></div>${notice}${realLine()}<section class="box phone"><h3>${icon("bot")} FocusFlow 助教</h3><small>操作模擬 · 不連線至 LINE 或 Gemini，不需真實帳號。</small><div id="chat">${lines.join("")}</div><div class="tabs">${!linked ? action("link", "模擬綁定", "check") : !selected ? action("select", "選課 IM301", "book-open") : action("askline", "主鍵是什麼？", "send") + action("reset", "重新體驗", "history")}</div>${selected ? '<form id="message"><input placeholder="輸入課內問題" aria-label="私訊" maxlength="120" required><button>送出</button></form>' : ""}</section>`,
   );
   if (selected)
     $("#message").onsubmit = (e) => {
@@ -593,9 +606,8 @@ function render() {
     active = Number(play[1]);
     student();
     jump(Number(play[2]));
-  } else if (key === "line-error") {
-    line();
-    toast("LINE 登入未完成，請重新連結。");
+  } else if (key === "line-error" || /^line-error\/[a-z0-9_-]{1,64}$/.test(key)) {
+    line(key.split("/")[1] || "unknown");
   } else if (Object.hasOwn(page, key)) page[key]();
   else if (key === "guides") main.innerHTML = library();
   else home();

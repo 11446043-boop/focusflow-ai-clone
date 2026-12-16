@@ -250,7 +250,7 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
   assert.ok(nonce);
   const cookie = start.headers.get("set-cookie").split(";")[0];
   const path = "/tour/line/callback?code=demo&state=" + params.get("state");
-  assert.equal((await call(path)).headers.get("location"), "/#line-error");
+  assert.equal((await call(path)).headers.get("location"), "/#line-error/state");
   const cb = await call(path, { headers: { cookie } });
   assert.equal(cb.headers.get("location"), "/#line");
   assert.equal(
@@ -259,7 +259,7 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
   );
   assert.equal(
     (await call(path, { headers: { cookie } })).headers.get("location"),
-    "/#line-error",
+    "/#line-error/used",
   );
   const session = cb.headers
     .getSetCookie()
@@ -324,6 +324,47 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
   await event("two");
   assert.match(messages.at(-1), /登入/);
   assert.equal(questions, 2);
+});
+
+test("LINE 登入狀態跨程序重啟、並行分頁、遭竄改 Cookie 及安全錯誤分類", async (t) => {
+  const opt = setup(t, {
+    TOUR_URL: " https://tour.example.invalid/ ",
+    LINE_LOGIN_ID: " 123 ",
+    LINE_LOGIN_SECRET: randomUUID(),
+  });
+  let bad = false, exchangeCount = 0;
+  opt.request = async (url, o) => {
+    assert.equal(o.headers["Content-Type"], "application/x-www-form-urlencoded");
+    if (url.endsWith("/token")) {
+      exchangeCount++;
+      assert.equal(o.body.get("client_id"), "123");
+      if (bad) return Response.json({ error: "invalid_client", error_description: "never disclose this" }, { status: 400 });
+      return Response.json({ id_token: "test-token" });
+    }
+    return Response.json({ iss: "https://access.line.me", aud: "123", nonce: o.body.get("nonce"), exp: Date.now() / 1000 + 60, sub: "test-user" });
+  };
+  const before = await launch(t, opt);
+  async function start() {
+    const r = await before("/tour/line/start");
+    const p = new URL(r.headers.get("location")).searchParams;
+    assert.equal(p.get("redirect_uri"), "https://tour.example.invalid/tour/line/callback");
+    assert.match(r.headers.get("set-cookie"), /Secure.*SameSite=Lax/i);
+    return { path: "/tour/line/callback?code=demo&state=" + p.get("state"), cookie: r.headers.get("set-cookie").split(";")[0] };
+  }
+  const a = await start(), b = await start(), c = await start();
+  assert.notEqual(a.cookie.split("=")[0], b.cookie.split("=")[0]);
+  const after = await launch(t, opt); // 新程序不具有前一程序的記憶體狀態。
+  const tampered = a.cookie.slice(0, -12) + "AAAAAAAAAAAA";
+  assert.equal((await after(a.path, { headers: { cookie: tampered } })).headers.get("location"), "/#line-error/state");
+  assert.equal(exchangeCount, 0);
+  const success = await after(a.path, { headers: { cookie: a.cookie + "; " + b.cookie } });
+  assert.equal(success.headers.get("location"), "/#line");
+  const session = success.headers.getSetCookie().find((s) => s.startsWith("__Host-tour-session")).split(";")[0];
+  assert.equal((await (await after("/api/tour/status", { headers: { cookie: session } })).json()).linked, true);
+  assert.equal((await after(b.path, { headers: { cookie: b.cookie } })).headers.get("location"), "/#line");
+  bad = true;
+  assert.equal((await after(c.path, { headers: { cookie: c.cookie } })).headers.get("location"), "/#line-error/token-invalid_client");
+  assert.equal(exchangeCount, 3);
 });
 
 test("展示計量資料表以原子操作限制並行請求，達上限後不再增加", async (t) => {

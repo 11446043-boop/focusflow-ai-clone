@@ -105,7 +105,7 @@ test("影片資訊路由保護來源、拒絕任意 ID、健康檢查 v1.6",asyn
   assert.equal((await fetch(base+"/api/tour/video/bad",{headers:{"x-focusflow":"tour"}})).status,400);
   const r=await fetch(base+"/api/tour/video/"+id,{headers:{"x-focusflow":"tour"}});
   assert.equal(r.status,200);assert.equal((await r.json()).title,"Metadata");
-  assert.equal((await (await fetch(base+"/api/health")).json()).version,"1.6.0");
+  assert.equal((await (await fetch(base+"/api/health")).json()).version,"1.6.1");
 });
 
 test("影音定位明確解析分鐘及小時，拒絕小數歧義",()=>{
