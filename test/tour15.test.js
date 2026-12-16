@@ -4,11 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createTutor } from "../tour-ai.js";
+import { createTutor, mediaSeconds } from "../tour-ai.js";
 import { createApp } from "../tour-app.js";
 import { videoInfo } from "../tour-video.js";
 const id = "M7lc1UVf-VE";
-const fixture = {answer:"測試影音重點", observed:true, sources:[{t:17.5,text:"觀察到的示例"}]};
+const fixture = {answer:"測試影音重點", observed:true, sources:[{timestamp:"06:22",text:"觀察到的示例"}]};
 const response = result => Response.json({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(result)}]}}]});
 function opts(t, request) {
   const directory = mkdtempSync(join(tmpdir(),"ff15-"));
@@ -27,7 +27,7 @@ test("五種新影片任務提供真正 YouTube 影音 Part，完全不傳內建
   for(const [i,task] of ["ask","summary","analysis","locate","script"].entries()) {
     const result=await tutor.run({...direct,task},"person"+i);
     assert.equal(result.evidence,"youtube-estimate");
-    assert.deepEqual(result.sources,[{i:2,t:17.5,title:"新影片",text:"觀察到的示例"}]);
+    assert.deepEqual(result.sources,[{i:2,t:382,title:"新影片",text:"觀察到的示例"}]);
   }
   for(const r of requests) {
     assert.equal(r.contents[0].parts[0].fileData.fileUri,"https://www.youtube.com/watch?v="+id);
@@ -50,7 +50,7 @@ test("本片字幕問答、摘要、腳本和定位皆只使用指定新增片",
 test("無影片證據、錯誤引用、不可讀影片、逾時或限額時拒絕用內建教材替代",async t=>{
   for(const [i,request] of [
     async()=>response({...fixture,observed:false}),
-    async()=>response({...fixture,sources:[{t:-2,text:"假位置"}]}),
+    async()=>response({...fixture,sources:[{timestamp:"6.22",text:"假位置"}]}),
     async()=>new Response("private",{status:403}),
     async()=>new Response("quota",{status:429}),
     async()=>{throw Error("network");}
@@ -106,4 +106,11 @@ test("影片資訊路由保護來源、拒絕任意 ID、健康檢查 v1.5",asyn
   const r=await fetch(base+"/api/tour/video/"+id,{headers:{"x-focusflow":"tour"}});
   assert.equal(r.status,200);assert.equal((await r.json()).title,"Metadata");
   assert.equal((await (await fetch(base+"/api/health")).json()).version,"1.5.0");
+});
+
+test("影音定位明確解析分鐘及小時，拒絕小數歧義",()=>{
+  assert.equal(mediaSeconds("06:22"),382);
+  assert.equal(mediaSeconds("01:02:03"),3723);
+  assert.equal(mediaSeconds("00:00"),0);
+  for(const bad of [6.22,"6.22","00:77","01:78:00",null]) assert.equal(mediaSeconds(bad),null);
 });
