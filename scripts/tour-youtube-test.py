@@ -23,6 +23,7 @@ with sync_playwright() as pw:
             route.fulfill(json=dict(answer='測試',sources=[dict(i=2,title='範例',t=8.25,text='內容')]))
 
         page.route('https://www.youtube-nocookie.com/**',frame)
+        page.route('**/api/tour/video/*',lambda r:r.fulfill(json={'title':'範例'}))
         page.route('**/api/tour/status',lambda r:r.fulfill(json={'gemini':True}))
         page.route('**/api/tour/ai',ask)
 
@@ -48,9 +49,11 @@ with sync_playwright() as pw:
         page.wait_for_selector('#ytError:not(:empty)')
         check()
         upload('AAAAAAAAAAA')
+        page.click('[data-do=captions]')
         page.wait_for_selector('#cues a')
         page.click('#cues a')
         upload('M7lc1UVf-VE',True)
+        page.click('[data-do=captions]')
         page.click('.cue')
         assert 'start=8&autoplay=1' in page.get_attribute('#lesson','src')
         assert 't=8s' in page.get_attribute('#external','href')

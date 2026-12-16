@@ -183,39 +183,120 @@ export function mountLine(
       "請先到展示站選擇 LINE 登入，再傳「提問 主鍵是什麼？」。問題將送至 Gemini，請勿提供個資。\n" +
       base +
       "/#line";
-    if ([...linked.values()].some((s) => s.who === who && s.expires > now())) {
-      reply =
-        "資料庫管理｜請傳「提問 」加上課程問題。僅使用公開字幕，問題將送至 Gemini，請勿提供個資。";
-      if (/^提問\s+\S/u.test(text)) {
-        try {
-          const result = await tutor.run(
-            { task: "ask", question: text.replace(/^提問\s+/u, "") },
-            "line:" + who,
-          );
+    const session = [...linked.values()].find(
+      (s) => s.who === who && s.expires > now(),
+    );
+    if (session) {
+      const pick = text.match(/^選片\s*([12])$/u);
+      const choice = text.match(/^答案\s*([1-4])$/u);
+      if (pick) {
+        session.video = Number(pick[1]) - 1;
+        delete session.quiz;
+        reply =
+          "已選擇「" +
+          builtins[session.video].title +
+          "」。可輸入「摘要」、「測驗」或「提問 加上問題」。";
+      } else if (choice) {
+        const q = session.quiz;
+        const n = Number(choice[1]) - 1;
+        if (!q) reply = "請先輸入「測驗」取得題目。";
+        else if (n >= q.choices.length) reply = "請選擇題目中的選項編號。";
+        else {
           reply =
-            "Gemini｜" +
-            result.answer.slice(0, 3500) +
-            result.sources
-              .slice(0, 3)
-              .map(
-                (c) =>
-                  "\n" +
-                  builtins[c.i].title +
-                  " · " +
-                  c.t +
-                  " 秒\n" +
-                  base +
-                  "/#play/" +
-                  c.i +
-                  "/" +
-                  c.t,
-              )
-              .join("");
+            (q.correct === n
+              ? "答對了！"
+              : "再複習一次，正解是「" + q.choices[q.correct] + "」。") +
+            "\n" +
+            q.why +
+            "\n" +
+            q.link;
+          delete session.quiz;
+        }
+      } else if (
+        /^提問\s+\S/u.test(text) ||
+        ["摘要", "測驗", "心智圖"].includes(text)
+      ) {
+        const task =
+          { 摘要: "summary", 測驗: "quiz", 心智圖: "map" }[text] || "ask";
+        const video = session.video;
+        const body = {
+          task,
+          question: task === "ask" ? text.replace(/^提問\s+/u, "") : "",
+        };
+        if (video !== undefined || task !== "ask") {
+          body.video = video ?? 0;
+          body.scope = "current";
+        }
+        try {
+          const result = await tutor.run(body, "line:" + who);
+          if (
+            ![...linked.values()].includes(session) ||
+            session.expires <= now() ||
+            video !== session.video
+          )
+            return;
+          const link = (c) => base + "/#play/" + c.i + "/" + c.t;
+          if (task === "quiz") {
+            const q = result.items[0];
+            session.quiz = { ...q, link: link(result.sources[q.source]) };
+            reply =
+              "Gemini 隨堂測驗｜" +
+              q.question +
+              "\n" +
+              q.choices.map((c, i) => i + 1 + ". " + c).join("\n") +
+              "\n請回覆「答案 1」等選項編號。";
+          } else {
+            const details =
+              task === "map"
+                ? result.items
+                    .map((x) => "\n◆ " + x.topic + "\n" + x.points.join("、"))
+                    .join("")
+                : "";
+            reply =
+              "Gemini｜" +
+              (result.answer + details).slice(0, 3500) +
+              result.sources
+                .slice(0, 3)
+                .map(
+                  (c) =>
+                    "\n" +
+                    builtins[c.i].title +
+                    " · " +
+                    c.t +
+                    " 秒\n" +
+                    link(c),
+                )
+                .join("");
+          }
         } catch (err) {
           reply = err.message;
         }
-      }
+      } else
+        reply =
+          "資料庫管理｜" +
+          builtins.map((l, i) => "選片 " + (i + 1) + " " + l.title).join("\n") +
+          "\n請輸入「選片 1」或「選片 2」。未選片時，提問搜尋全課，摘要、心智圖與測驗使用第一部。僅使用公開教材，雲端請求會送至 Gemini。";
     }
+    const commands = session
+      ? [
+          "選片 1",
+          "選片 2",
+          "摘要",
+          "心智圖",
+          "測驗",
+          ...(session.quiz
+            ? session.quiz.choices.map((_, i) => "答案 " + (i + 1))
+            : []),
+        ]
+      : [];
+    const message = { type: "text", text: reply };
+    if (commands.length)
+      message.quickReply = {
+        items: commands.map((text) => ({
+          type: "action",
+          action: { type: "message", text, label: text },
+        })),
+      };
     const response = await request("https://api.line.me/v2/bot/message/reply", {
       method: "POST",
       redirect: "error",
@@ -226,7 +307,7 @@ export function mountLine(
       },
       body: JSON.stringify({
         replyToken: e.replyToken,
-        messages: [{ type: "text", text: reply }],
+        messages: [message],
       }),
     });
     if (!response.ok) throw Error();

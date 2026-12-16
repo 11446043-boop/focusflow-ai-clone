@@ -797,11 +797,181 @@ iframe#lesson {
 }
 
 /* v1.5: the evidence/source state is part of the learning workflow. */
-.source-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:12px 0; padding:10px 12px; background:var(--wash); border-radius:10px; color:var(--ink); font-size:.875rem; }
-.source-status a, .script-link { color:var(--violet); text-decoration:underline; }
-.notice .consent { display:flex; align-items:flex-start; gap:8px; }
-.notice .consent input { width:auto; flex:none; margin-top:6px; }
-.evidence { display:block; margin:8px 0; color:var(--dim); }
-.script-link { margin-top:12px; }
-.tabs { flex-wrap:wrap; }
-.box { min-width:0; overflow-wrap:anywhere; }
+.source-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--wash);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+.source-status a,
+.script-link {
+  color: var(--violet);
+  text-decoration: underline;
+}
+.notice .consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.notice .consent input {
+  width: auto;
+  flex: none;
+  margin-top: 6px;
+}
+.evidence {
+  display: block;
+  margin: 8px 0;
+  color: var(--dim);
+}
+.script-link {
+  margin-top: 12px;
+}
+.tabs {
+  flex-wrap: wrap;
+}
+.box {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#study,
+#movieMaker,
+.quiz,
+.branches {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.metric {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+#study progress {
+  width: 100%;
+  height: 12px;
+  accent-color: var(--violet);
+  margin: 10px 0;
+}
+#study .tabs button,
+.metric button,
+.branches button,
+.why button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+#suggest {
+  margin: 14px 0;
+  text-align: left;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 14px;
+  background: linear-gradient(105deg, #292775, #5142c9);
+  color: white;
+  overflow-wrap: anywhere;
+}
+#study summary,
+.branches summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 10px 0;
+  color: var(--violet);
+}
+#notebook {
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+#study small,
+#movieMaker small {
+  margin: 10px 0;
+}
+#answer .quiz fieldset {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.quiz legend {
+  max-width: 100%;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.quiz label {
+  background: var(--wash);
+  border-radius: 10px;
+  cursor: pointer;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+.quiz input {
+  width: auto;
+  flex: none;
+  margin: 0;
+  accent-color: var(--violet);
+}
+.branches {
+  border-top: 0;
+  border-left: 2px solid var(--violet);
+  margin: 8px 0 16px 10px;
+  padding: 1px 0 1px 18px;
+}
+.branches details {
+  position: relative;
+  padding: 6px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 10px 0;
+  background: var(--bg);
+}
+.branches details::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: 28px;
+  width: 20px;
+  border-bottom: 2px solid var(--violet);
+}
+.branches ul {
+  padding-left: 18px;
+  margin: 0 0 12px;
+}
+#movieMaker video {
+  aspect-ratio: 9/16;
+  max-height: 55vh;
+}
+#seconds {
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-left: 10px;
+}
+#movieMaker a {
+  margin-top: 10px;
+}
+#question button,
+#message button {
+  flex: none;
+  white-space: nowrap;
+}
+.quiz .why:empty {
+  display: none;
+}
+#study #pdfInfo {
+  line-height: 1.65;
+}

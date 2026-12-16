@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 只執行本機映像檔，使用隨機替代值，不攜帶任何真實服務憑證。
 set -euo pipefail
-image=${1:-ff-preview:1.4}
+image=${1:-ff-preview:1.6}
 id=
 cleanup() {
   if [[ -n "$id" ]]; then docker logs "$id" || true; docker stop -t 2 "$id" >/dev/null || true; docker container rm "$id" >/dev/null; fi
@@ -16,7 +16,7 @@ check() {
     -p "127.0.0.1::$port" "$image" "$@")
   local url="http://127.0.0.1:$(docker port "$id" "$port" | cut -d: -f2)"
   for i in {1..100}; do
-    if curl --noproxy '*' -fs --max-time 1 "$url/api/health" | grep -q '"version":"1.4.0"';then break;fi
+    if curl --noproxy '*' -fs --max-time 1 "$url/api/health" | grep -q '"version":"1.6.0"';then break;fi
     sleep .1
   done
   curl --noproxy '*' -fsS --max-time 2 "$url/api/health" -w ' HTTP %{http_code} 健康檢查 %{time_total}s\n'

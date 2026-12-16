@@ -211,6 +211,36 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
       return Response.json({});
     }
     questions++;
+    if (questions === 2) {
+      const data = JSON.parse(o.body);
+      assert.doesNotMatch(data.contents[0].parts[0].text, /姓名可能/);
+      return Response.json({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    answer: "練習",
+                    sources: [1],
+                    items: [
+                      {
+                        question: "外鍵用途？",
+                        choices: ["參照", "排序"],
+                        correct: 0,
+                        why: "參照主鍵",
+                        source: 0,
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
     return reply();
   };
   const call = await launch(t, opt);
@@ -243,14 +273,14 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
     messaging: true,
     linked: true,
   });
-  function event(id, valid = true) {
+  function event(id, valid = true, text = "提問 外鍵") {
     const body = JSON.stringify({
       events: [
         {
           webhookEventId: id,
           replyToken: randomUUID(),
           source: { type: "user", userId: uid },
-          message: { type: "text", text: "提問 外鍵" },
+          message: { type: "text", text },
         },
       ],
     });
@@ -274,14 +304,26 @@ test("LINE Login 狀態、PKCE、一次性回呼、簽章、私訊連結、事�
     await new Promise((r) => setTimeout(r, 10));
   assert.equal(messages.length, 1);
   assert.match(messages[0], /#play\/1\/8/);
+  for (const [id, text, match] of [
+    ["pick", "選片 2", /已選擇/],
+    ["quiz", "測驗", /外鍵用途/],
+    ["answer", "答案 1", /答對了/],
+    ["again", "答案 1", /先輸入/],
+  ]) {
+    const before = messages.length;
+    await event(id, true, text);
+    for (let i = 0; i < 50 && messages.length === before; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    assert.match(messages.at(-1), match);
+  }
   await call("/tour/line/logout", {
     method: "POST",
     headers: { cookie: session, "x-focusflow": "tour" },
   });
   assert.equal((await status()).linked, false);
   await event("two");
-  assert.match(messages[1], /登入/);
-  assert.equal(questions, 1);
+  assert.match(messages.at(-1), /登入/);
+  assert.equal(questions, 2);
 });
 
 test("展示計量資料表以原子操作限制並行請求，達上限後不再增加", async (t) => {

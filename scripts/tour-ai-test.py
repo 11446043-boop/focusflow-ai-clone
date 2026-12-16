@@ -42,7 +42,7 @@ with sync_playwright() as pw:
             page.wait_for_selector('#answer article')
             check()
         assert [c['task'] for c in calls] == ['ask','summary','analysis','locate']
-        click('source:1:8')
+        click('source:0:8')
         wait("document.querySelector('#lesson').currentTime>=8")
         click('ask')
         page.fill('#question input','額度')
@@ -59,17 +59,17 @@ with sync_playwright() as pw:
         click('pick:2')
         click('ask')
         click('ai:summary')
-        page.wait_for_selector('#answer article')
-        assert calls[-1]['extra']==[]
+        assert len(calls)==5
         page.check('#include')
         click('ai:analysis')
         page.wait_for_selector('#answer article')
         assert calls[-1]['extra']==[dict(title='示範教材',cues=[dict(t=2,text='自訂內容')])]
         page.goto(origin+'/#short')
         page.select_option('#duration','90')
+        page.check('#include')
         click('ai:script')
         page.wait_for_selector('#draft textarea')
-        assert calls[-1]['duration']==90 and calls[-1]['extra']==[]
+        assert calls[-1]['duration']==90 and calls[-1]['extra'][0]['title']=='示範教材'
         assert '測試回覆' in page.input_value('#draft textarea')
         page.fill('#draft textarea','測試下載')
         with page.expect_download() as output:

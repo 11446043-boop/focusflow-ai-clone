@@ -1,3 +1,10 @@
+import { AnalysisCache, stateFor, studyPanel, exercise } from "./study.js";
+const analysisCache = new AnalysisCache();
+function releaseClip(){
+  const clip=document.querySelector("#movieMaker video");
+  if(clip?.src.startsWith("blob:"))URL.revokeObjectURL(clip.src);
+}
+let study;
 import { youtubeId, readCues, chunks, embedUrl } from "./youtube.js";
 const $ = (q) => document.querySelector(q),
   main = $("main"),
@@ -13,7 +20,7 @@ const esc = (s) =>
 const icon = (n) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="/icons.svg#${n}"/></svg>`;
 const roles = [
-  ["student", "graduation-cap", "學生", "觀看課程、搜尋字幕、向助教提問"],
+  ["student", "graduation-cap", "學生", "觀看課程、智慧測驗與時間筆記"],
   ["teacher", "book-open", "教師", "上傳教材、匯入 YouTube、製作短片"],
   ["admin", "shield-check", "管理員", "審核教師資格、管理展示課程"],
 ];
@@ -93,6 +100,7 @@ function home() {
 <div class="heading"><h2>選擇體驗身分</h2><span>角色操作只在這個分頁生效</span></div><div class="grid">${roles.map(([id, glyph, name, desc], i) => `<a class="role box c${i}" href="#${id}"><i>${icon(glyph)}</i><div><strong>${name}</strong><small>${desc}</small></div>${icon("chevron-right")}</a>`).join("")}</div>${library()}`;
 }
 function shell(index, body) {
+  releaseClip();
   const [, glyph, name] = roles[index];
   main.innerHTML = `<div class="bar"><span>${icon(glyph)} ${name}體驗</span><div>${roles.map(([id, , r], i) => `<a class="${i === index ? "current" : ""}" href="#${id}">${r}</a>`).join("")}</div></div>${body}`;
 }
@@ -119,6 +127,27 @@ function sourceStatus(l) {
   if (!l.youtube) return l.cues.length ? "字幕已就緒" : "無可用字幕";
   if (l.cues.length) return l.captionStatus === "official" ? "已取得授權官方字幕" : "已匯入授權字幕";
   return "未取得字幕 · 可嘗試 Gemini 公開影片分析";
+}
+function showDraft(text) {
+  releaseClip();
+  const target=$("#draft");
+  target.innerHTML=draftEditor(text)+`<section id="movieMaker"><h3>直式重點短片</h3>
+    <small>以草稿製作 9:16 動態字幕卡。可選擇自己的配音，未提供時為無聲影片，超出片長的聲音會截斷。</small>
+    <label>長度<select id="seconds">${[10,30,60,90].map(n=>`<option value="${n}">${n} 秒</option>`).join("")}</select></label>
+    <label>配音（選填）<input type="file" accept="audio/*"></label>
+    <button class="primary">製作直式短片</button><small role="status"></small>
+    <video hidden controls playsinline></video><a class="primary" hidden download>下載我的短片</a></section>`;
+  const maker=$("#movieMaker"),button=maker.querySelector("button");
+  $("#seconds").value=$("#duration")?.value||"30";
+  async function record(){
+    button.disabled=true;
+    try{
+      const {recordLesson}=await import("./exports.js");
+      await recordLesson(maker,lessons[active].title,target.querySelector("textarea").value,Number($("#seconds").value),maker.querySelector("input").files[0]);
+    }catch(e){maker.querySelector("[role=status]").textContent=e.message||"製作失敗，請確認瀏覽器及配音格式。";}
+    finally{button.disabled=false;button.onclick=record;}
+  }
+  button.onclick=record;
 }
 function draftEditor(text) {
   return `<label>分鏡與旁白<textarea rows="10">${esc(text)}</textarea></label>${action("save", "下載草稿", "arrow-down")}`;
@@ -150,18 +179,22 @@ async function generate(task) {
     }
   }
   const buttons = box.querySelectorAll("button,input,select");
-  if (script) $("#draft").replaceChildren();
+  if (script) {releaseClip(); $("#draft").replaceChildren();}
   box.ariaBusy = "true";
   buttons.forEach((b) => (b.disabled = true));
   output.textContent = data.youtube ? "Gemini 正在分析本片影音，可能需要 1 分鐘以上…" : "Gemini 正在閱讀本片字幕…";
   try {
+    const cacheKey=JSON.stringify([current,l.youtube||l.url,data]);
+    const cached=analysisCache.get(cacheKey);
+    let result=cached;
+    if(!cached){
     const response = await fetch("/api/tour/ai", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-FocusFlow": "tour" },
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(data.youtube ? 90000 : 30000),
     });
-    const result = await response.json();
+    result = await response.json();
     if (!box.isConnected || active !== current) return;
     if (!response.ok) {
       output.textContent = result.error || "暫時無法處理，請稍後再試。";
@@ -173,14 +206,20 @@ async function generate(task) {
       }
       return;
     }
+    analysisCache.set(cacheKey,result);
+    }
     const sources = result.sources
       .map(
         ({ t, title, text }) =>
           `<article>${action("source:" + current + ":" + t, esc(title) + " · " + stamp(t), "play")}<small>${esc(text)}</small></article>`,
       )
       .join("");
-    output.innerHTML = `${question ? '<p class="bubble">' + esc(question) + "</p>" : ""}<strong>Gemini · ${{ ask: "本片問答", locate: "片段定位", summary: "影片摘要與重點", analysis: "本片內容分析", script: "短片腳本" }[task]}</strong><small class="evidence">${result.evidence === "youtube-estimate" ? "來源：Gemini 影音分析 · 時間為 AI 估計，請回看片段核對（非原始逐字稿）" : "來源：所選影片字幕 · 時間依原始字幕"}</small><p class="aiText">${script && sources ? "已產生草稿，可在下方編輯與下載。" : esc(result.answer)}</p>${sources || "<small>未找到可核對的字幕段落。</small>"}`;
-    if (script && sources) $("#draft").innerHTML = draftEditor(result.answer);
+    output.innerHTML = `${question ? '<p class="bubble">' + esc(question) + "</p>" : ""}<strong>Gemini${cached?" · 分頁快取":""} · ${{ quiz:"智慧測驗",map:"心智圖", ask: "本片問答", locate: "片段定位", summary: "影片摘要與重點", analysis: "本片內容分析", script: "短片腳本" }[task]}</strong><small class="evidence">${result.evidence === "youtube-estimate" ? "來源：Gemini 影音分析 · 時間為 AI 估計，請回看片段核對（非原始逐字稿）" : "來源：所選影片字幕 · 時間依原始字幕"}</small><p class="aiText">${script && sources ? "已產生草稿，可在下方編輯與下載。" : esc(result.answer)}</p>${sources || "<small>未找到可核對的字幕段落。</small>"}`;
+    if(script && sources)showDraft(result.answer);
+    if(task==="quiz"||task==="map"){
+      output.querySelectorAll("article").forEach(a=>a.remove());
+      exercise(output,task,result.items,result.sources,{esc,stamp,jump,grade:study.grade});
+    }
   } catch {
     output.textContent = data.youtube ? "影音分析連線中斷或逾時。請重試，或匯入授權字幕後進行分析。" : "連線中斷或逾時，請稍後再試。可使用本片字幕搜尋。";
   } finally {
@@ -192,7 +231,7 @@ function realLine() {
   if (!services.login) return "";
   return `<section class="box phone realLine"><h3>LINE 登入 · 選用</h3>${
     services.linked
-      ? `<p>已驗證 LINE 身分，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>請私訊官方帳號「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
+      ? `<p>已驗證 LINE 身分，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>可私訊「選片 1」、「摘要」、「心智圖」、「測驗」、「答案 1」或「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
       : '<p>僅連結公開課程，不授予管理權限。離開此頁後，分頁內的練習會重設。</p><a class="primary" href="/tour/line/start">使用 LINE 登入</a>'
   }</section>`;
 }
@@ -284,7 +323,7 @@ function youtube() {
           (cues.length ? " · " + cues.length + " 段字幕" : " · 未取得字幕") +
           (!info.title ? " · 標題辨識未成功，可手動命名" : ""),
       };
-      if (previous) Object.assign(previous, entry);
+      if (previous) {Object.assign(previous, entry); analysisCache.clear();}
       else lessons.push(entry);
       active = lessons.indexOf(previous || entry);
       location.hash = "#student";
@@ -308,16 +347,18 @@ function student() {
       '<section class="box"><h2>課程已封存</h2><a href="#admin">前往管理員體驗恢復課程</a></section>',
     );
   const l = lessons[active];
+  l.pos=stateFor(l,active).pos||0;
   shell(
     0,
     `<div class="heading"><h2>${l.youtube ? "YouTube 學習工作區" : "資料庫管理"}</h2><a href="#line">${icon("send")} LINE 助教</a></div><div class="layout"><section class="box">
  <div class="tabs">${lessons.map((v, i) => `<button class="${i === active ? "current" : ""}" data-do="pick:${i}">${i + 1}. ${esc(v.title)}</button>`).join("")}</div>
  ${player(l)}<h3>${esc(l.title)}</h3><small>${esc(l.desc)}</small><div class="source-status">${esc(sourceStatus(l))} ${l.youtube ? '<a href="#youtube">補上／更新字幕</a>' : ""}</div>
- <div class="between"><span id="progress"></span>${action("resume", "接續觀看", "history")}</div></section>
+ <div class="between"><span id="progress"></span>${action("resume", "接續觀看", "history")}</div><section id="study"></section></section>
  <aside class="box"><div class="tabs">${action("captions", "逐字稿", "captions")}${action("ask", "智慧問答", "sparkles")}</div>
  <section id="captions"><input id="search" type="search" aria-label="搜尋逐字稿" placeholder="搜尋這部影片的逐字稿"><div id="cues"></div></section>
- <section id="ask" hidden><h3>${icon("bot")} AI 智慧助教</h3>${services.gemini ? notice() : "<small>本機搜尋 · 以關鍵字擷取原文，未呼叫 Gemini。</small>"}<div class="tabs">${action("question", active < 2 ? "什麼是外鍵？" : "影片主要在說什麼？", "sparkles")}${services.gemini ? action("ai:summary", "摘要與重點", "book-open") + action("ai:analysis", "分析本片", "captions") : ""}</div><form id="question"><input maxlength="120" required aria-label="課程問題" placeholder="輸入課程問題"><button class="primary">提問</button></form>${services.gemini ? `<div class="tabs">${action("ai:locate", "定位片段", "clock")}${action("local", "本機搜尋", "history")}</div>` : ""}<div id="answer" aria-live="polite"></div><a href="#short" class="script-link">從本片製作教學短片腳本 →</a></section></aside></div>`,
+ <section id="ask" hidden><h3>${icon("bot")} AI 智慧助教</h3>${services.gemini ? notice() : "<small>本機搜尋 · 以關鍵字擷取原文，未呼叫 Gemini。</small>"}<div class="tabs">${action("question", active < 2 ? (active===0?"什麼是主鍵？":"什麼是外鍵？") : "影片主要在說什麼？", "sparkles")}${services.gemini ? action("ai:summary", "摘要與重點", "book-open") + action("ai:analysis", "分析本片", "captions")+action("ai:quiz","智慧測驗","book-open-check")+action("ai:map","心智圖","layers") : ""}</div><form id="question"><input maxlength="120" required aria-label="課程問題" placeholder="輸入課程問題"><button class="primary">提問</button></form>${services.gemini ? `<div class="tabs">${action("ai:locate", "定位片段", "clock")}${action("local", "本機搜尋", "history")}</div>` : ""}<div id="answer" aria-live="polite"></div><a href="#short" class="script-link">從本片製作教學短片腳本 →</a></section></aside></div>`,
   );
+  study=studyPanel({lessons,active,esc,stamp,jump,toast,cache:analysisCache});
   const video = $("#lesson");
   function progress() {
     $("#progress").textContent =
@@ -375,6 +416,7 @@ function jump(t) {
   const l = lessons[active];
   if (l.youtube) {
     l.pos = t;
+    study.position(t);
     v.src = embedUrl(l.youtube, t, true);
     $("#external").href =
       "https://www.youtube.com/watch?v=" +
@@ -541,6 +583,7 @@ function watch(i) {
 $("#close").onclick = () => dialog.close();
 dialog.onclose = () => $("#watch").replaceChildren();
 function render() {
+  releaseClip();
   clearPreview();
   if (dialog.open) dialog.close();
   const key = location.hash.slice(1);
@@ -596,7 +639,7 @@ document.addEventListener("click", (e) => {
   }
   if (cmd === "captions" || cmd === "ask") panel(cmd);
   if (cmd === "question") {
-    $("#question input").value = active < 2 ? "什麼是外鍵？" : "這部影片的主要重點是什麼？";
+    $("#question input").value = active < 2 ? (active===0?"什麼是主鍵？":"什麼是外鍵？") : "這部影片的主要重點是什麼？";
     $("#question").requestSubmit();
   }
   if (cmd === "resume") jump(lessons[active].pos || 0);
@@ -613,10 +656,7 @@ document.addEventListener("click", (e) => {
   if (cmd === "draft") {
     const status = $("#scriptStatus");
     if (status) status.replaceChildren();
-    $("#draft").innerHTML =
-      `<label>逐句旁白<textarea rows="5">${esc(
-        lessons[active].cues.slice(0, 6).map(c => stamp(c.t) + " " + c.text).join("\n"),
-      )}</textarea></label>${action("save", "下載草稿", "arrow-down")}`;
+    showDraft(lessons[active].cues.slice(0,6).map(c=>stamp(c.t)+" "+c.text).join("\n"));
   }
   if (cmd === "save") {
     const link = document.createElement("a");

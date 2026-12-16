@@ -97,7 +97,7 @@ test("公開授權白名單及官方 OAuth 路徑，自動下載 VTT 並保留�
     assert.doesNotMatch(JSON.stringify(info),/test-token/);
   }
 });
-test("影片資訊路由保護來源、拒絕任意 ID、健康檢查 v1.5",async t=>{
+test("影片資訊路由保護來源、拒絕任意 ID、健康檢查 v1.6",async t=>{
   const server=createApp({env:{},videoRequest:async()=>Response.json({title:"Metadata"})}).listen(0,"127.0.0.1");
   t.after(()=>server.close()); await once(server,"listening");
   const base="http://127.0.0.1:"+server.address().port;
@@ -105,7 +105,7 @@ test("影片資訊路由保護來源、拒絕任意 ID、健康檢查 v1.5",asyn
   assert.equal((await fetch(base+"/api/tour/video/bad",{headers:{"x-focusflow":"tour"}})).status,400);
   const r=await fetch(base+"/api/tour/video/"+id,{headers:{"x-focusflow":"tour"}});
   assert.equal(r.status,200);assert.equal((await r.json()).title,"Metadata");
-  assert.equal((await (await fetch(base+"/api/health")).json()).version,"1.5.0");
+  assert.equal((await (await fetch(base+"/api/health")).json()).version,"1.6.0");
 });
 
 test("影音定位明確解析分鐘及小時，拒絕小數歧義",()=>{

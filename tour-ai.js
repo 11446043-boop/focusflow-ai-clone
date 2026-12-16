@@ -111,7 +111,7 @@ function prepare(body) {
     youtube = null,
     scope,
   } = body ?? {};
-  check(["ask", "summary", "analysis", "locate", "script"].includes(task));
+  check(["ask", "summary", "analysis", "locate", "script", "quiz", "map"].includes(task));
   check(
     typeof question === "string" &&
       question.length <= 240 &&
@@ -164,6 +164,8 @@ function prepare(body) {
     ({ title, i, cues }) => cues.map(({ t, text }) => ({ i, title, t, text })),
   );
   const objective = {
+    quiz: "根據本片出一至三題概念單選題。answer 只寫測驗標題，不透露解答。items 每題含 question、三個不重複的 choices、從 0 起算的正解 correct、解析 why、對應 sources 陣列從 0 起算的位置 source。只出有證據的題目，sources 不重複。",
+    map: "建立本片心智圖。answer 為簡短中心主題，items 為一至五個分支，每個含 topic、二至三個精簡重點 points、對應 sources 陣列從 0 起算的位置 source。sources 不重複。",
     ask: "根據指定影片內容簡潔回答學生問題。",
     summary: "整理這部影片的摘要、核心重點、實際例子、易錯處與一題自我檢核。",
     analysis: "依這部影片的內容順序分析概念、關鍵詞及容易混淆之處。",
@@ -181,6 +183,32 @@ function prepare(body) {
     }),
   };
 }
+// 題目與分支的 source 是本次 sources 陣列索引，不能自行提供連結。
+function extendSchema(schema, task) {
+  const string = { type: "STRING" }, integer = {type:"INTEGER"};
+  const fields = task==="quiz"?
+    {question:string,choices:{type:"ARRAY",items:string},correct:integer,why:string,source:integer}:
+    {topic:string,points:{type:"ARRAY",items:string},source:integer};
+  schema.properties.items={type:"ARRAY",items:{type:"OBJECT",properties:fields,required:Object.keys(fields)}};
+  schema.required.push("items");
+}
+function studyResult(task,result,sources){
+  if(task!=="quiz"&&task!=="map")return {};
+  const text=(value,max=350)=>typeof value==="string"&&!!value.trim()&&value.length<=max;
+  const valid=Array.isArray(result.items)&&result.items.length>=1&&result.items.length<=6&&
+    sources.length===result.sources.length&&result.items.every(x=>{
+      if(!Number.isInteger(x?.source)||!sources[x.source])return false;
+      if(task==="quiz")return text(x.question)&&text(x.why)&&Array.isArray(x.choices)&&
+        x.choices.length>=2&&x.choices.length<=4&&x.choices.every(c=>text(c,180))&&
+        new Set(x.choices.map(c=>c.trim())).size===x.choices.length&&
+        Number.isInteger(x.correct)&&x.correct>=0&&x.correct<x.choices.length;
+      return text(x.topic,100)&&Array.isArray(x.points)&&x.points.length>0&&x.points.length<=5&&x.points.every(p=>text(p,200));
+    });
+  if(!valid)throw new Problem(502,"無法核對學習內容與影片來源，請改選其他段落。");
+  return {items:result.items.map(({source,question,choices,correct,why,topic,points})=>task==="quiz"?
+     {source,question,choices,correct,why}:{source,topic,points})};
+}
+
 export function createTutor({
   env = process.env,
   request = fetch,
@@ -207,6 +235,7 @@ export function createTutor({
       } : {
         type:"OBJECT",properties:{answer:{type:"STRING"},sources:{type:"ARRAY",items:{type:"INTEGER"}}},required:["answer","sources"]
       };
+      if(body.task==="quiz"||body.task==="map")extendSchema(schema,body.task);
       const parts = direct
         ? [{fileData:{fileUri:"https://www.youtube.com/watch?v=" + youtube.id, mimeType:"video/mp4"}},{text:prompt}]
         : [{text:prompt}];
@@ -275,7 +304,7 @@ export function createTutor({
           .slice(0,6).map(c => ({i: builtins.length, t:mediaSeconds(c.timestamp), title:youtube.title, text:c.text}));
         if (result.observed !== true || !sources.length)
           throw new Problem(422, "Gemini 未能提供本片可回看的影音證據，已停止分析。" + manual);
-        return {answer:result.answer, sources, evidence:"youtube-estimate"};
+        return {answer:result.answer, sources, evidence:"youtube-estimate",...studyResult(body.task,result,sources)};
       }
       const sources = [...new Set(result.sources)]
         .filter((id) => Number.isInteger(id) && refs[id])
@@ -286,7 +315,7 @@ export function createTutor({
       // With user-supplied/current-video data, do not expose an ungrounded generated answer.
       if (scopeRequired(body) && !sources.length)
         throw new Problem(422, "目前影片字幕沒有足夠的相關證據，請補充字幕或更換問題。");
-      return { answer: result.answer, sources, evidence: "captions" };
+      return { answer: result.answer, sources, evidence: "captions",...studyResult(body.task,result,sources) };
     } catch (e) {
       if (e instanceof Problem) throw e;
       throw new Problem(

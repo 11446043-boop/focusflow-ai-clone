@@ -37,6 +37,8 @@ with sync_playwright() as pw:
     do('ask')
     do('question')
     page.locator('#answer button').first.click()
+    wait("document.querySelector('video').currentSrc.includes('lesson0')")
+    do('pick:1')
     wait("document.querySelector('video').currentSrc.includes('lesson1')")
     page.click('a[href="#line"]')
     for c in ['link','select','askline']:do(c)
