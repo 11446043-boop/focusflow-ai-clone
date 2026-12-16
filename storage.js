@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
+import { showcasePool } from "./showcase-db.js";
 
 export function validate(data) {
   if (!data || typeof data !== "object" || Array.isArray(data))
@@ -104,8 +105,9 @@ function postgres(client, outer) {
     transaction,
     atomic: (work) => transaction((c) => work(postgres(c, true))),
     query: (sql, args) => client.query(sql, args),
-    async migrate() {
+    async migrate(report = () => {}) {
       for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+        report(version);
         const sql = fs.readFileSync(
           new URL(
             `./migrations/${String(version).padStart(3, "0")}.sql`,
@@ -211,12 +213,17 @@ export function open(env = process.env) {
     if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
       url.searchParams.set("sslmode", "verify-full");
     }
-    const pool = new pg.Pool({
-      connectionString: url.href,
-      max: env.NODE_ENV === "test" ? 1 : 10,
-      connectionTimeoutMillis: 5000,
-      statement_timeout: 15000,
-    });
+    const pool = new pg.Pool(
+      env.SHOWCASE_DATABASE_URL &&
+        env.SHOWCASE_DATABASE_URL === env.DATABASE_URL
+        ? showcasePool(env.DATABASE_URL)
+        : {
+            connectionString: url.href,
+            max: env.NODE_ENV === "test" ? 1 : 10,
+            connectionTimeoutMillis: 5000,
+            statement_timeout: 15000,
+          },
+    );
     pool.on("error", () => console.error("資料庫連線中斷"));
     return postgres(pool);
   }

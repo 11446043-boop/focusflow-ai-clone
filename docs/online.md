@@ -1,6 +1,14 @@
 # FocusFlow AI v1.1.0 上線前操作手冊
 
-**尚未推送或公開展示。** 沿用 [11446043-boop/focusflow-ai-clone](https://github.com/11446043-boop/focusflow-ai-clone) 公開專案。程式以 fb8627e 為部署基礎，規劃新分支 showcase/public-1.1。未修改原站、原資料庫及 main。請勿傳送任何憑證或含有機密的設定截圖。
+公開程式碼位於 [showcase/public-1.1](https://github.com/11446043-boop/focusflow-ai-clone/tree/showcase/public-1.1)。只操作獨立的 focusflow-ai-showcase，禁止共用正式環境變數或正式資料庫。
+
+## 已建立展示站，首次啟動失敗時
+
+1. Neon → Connect → 選擇獨立的 focusflow_showcase 庫，首次部署建議關閉 Connection pooling。複製完整 URI，保留百分比編碼和 `?sslmode=require&channel_binding=require`，不要包含 psql 指令、引號或空格。
+2. Render → focusflow-ai-showcase → Environment，設定 SHOWCASE_DATABASE_URL，移除展示站誤設的 DATABASE_URL（包括空值），設定 NODE_ENV=production、DEMO_LOGIN=false。SHOWCASE_GATE、JWT_SECRET 各 32 至 128 字元，首次初始化的 SHOWCASE_STUDENT、SHOWCASE_TEACHER、SHOWCASE_ADMIN 各 20 至 128 字元。五者必須相異，使用無空白可見 ASCII 字元，建議各自產生 48 位隨機英數字。既有合格值不用更換。初始化後變更這三個變數不會更改既有帳號密碼。
+3. 確認分支 showcase/public-1.1、Docker Command 為 `node online.js`。儲存環境設定後選 Manual Deploy → Deploy latest commit。若儲存時已選 Save, rebuild, and deploy，確認部署的是新提交即可。
+4. Logs 應顯示連線、展示庫檢查、pgvector、遷移 001 至 011、首次帳號與教材、交易提交及「隔離展示站已啟動」。開啟新站 /api/health 應見 `{"ok":true}`，無痕首頁應要求入口密碼。瀏覽器入口使用者名稱為 focusflow。
+5. 啟動失敗時只分享「[展示站] 啟動失敗」那行。若停在連線池或 FF_BINDING，改用同一個 Neon 專案的直接連線，保留 TLS 與通道綁定。若停在展示庫檢查，確認專案、資料庫及是否已有其他資料表，勿刪庫或手動建立標記。若停在 pgvector，請核對資料庫擁有者的擴充套件權限。遷移失敗時保留原庫並核對失敗版號，不要手動修改已套用的 SQL。
 
 ## 先決定成本
 
@@ -14,28 +22,15 @@
 
 展示以少量合成 WebM 為主。應用程式目前把每 4 MiB 一段的影片保存在 PostgreSQL，512 MiB 檔案本身就可能耗盡免費 DB。另須預留索引、寫入日誌、備份與驗證暫存空間。Base64 傳輸增加約三分之一大小。建議測試片每部 5 至 20 MiB、單人依序製作，每次只製作一部短片。不可依賴 Render 暫存磁碟保存資料。大量使用前先做好容量配額、獨立物件儲存與異步製片規劃。
 
-## 第一步　確認公開範圍及現有站台
+## 第一步　核對公開分支
 
-1. 登入 [Render Dashboard](https://dashboard.render.com/) 選原有網站 → Settings → Build & Deploy，記下 Repository、Branch、Auto-Deploy（On、After CI Checks Passed 或 Off）。再檢查 Previews、Blueprints 的自動同步及其他連接相同來源的服務。只查看，不要改原站或按 Manual Deploy。未確認前不推送。若有追蹤所有分支的自動化、相同分支、未知部署觸發或費用，先停止。
-2. 開啟 [GitHub Actions](https://github.com/11446043-boop/focusflow-ai-clone/actions) 及 [Webhooks](https://github.com/11446043-boop/focusflow-ai-clone/settings/hooks)，確認沒有會觸發原站的機制。儲存庫內的基礎驗證工作流程會在 push 執行測試，沒有部署指令。GitHub App 與外部整合仍需擁有人確認。
-3. 原始 15 筆提交的作者或提交者欄位含個人電子郵件。公開副本使用 FocusFlow AI 和保留網域 example.invalid，重建同順序、相同時間、相同訊息與相同檔案樹的 15 筆提交，最後再加上公開文件調整。提交雜湊因此改變。原始 Git Bundle 僅供本人離線保管，切勿把原始 Bundle、原始分支、舊標籤或 --all 推上 GitHub。舊版報告內的提交號為原始歷史。既有公開 main 已包含的信箱不會因此移除，若需要處理應另行協調。可在 [GitHub Emails](https://github.com/settings/emails) 啟用 Keep my email addresses private，這只影響後續提交。
-4. 若委託代為推送，只需回報原站分支、Auto-Deploy、預覽與 Webhook 檢查結果，並明確授權僅新增 showcase/public-1.1。推送授權與建立對外可達網站的授權分開。未授權時停在本機。
-5. 自行核對時，在交付 ZIP 解壓縮目錄使用 [Git](https://git-scm.com/)、[Node.js 24](https://nodejs.org/) 和 [GitHub CLI](https://cli.github.com/)。以下指令只複製本機副本及讀取遠端，沒有推送。GitHub CLI 若未登入可用 gh auth login 選瀏覽器授權。
-
-```powershell
-git clone --single-branch --branch showcase/public-1.1 FocusFlow-public-review.bundle review
-cd review
-node scripts/public-check.mjs
-node scripts/public-check.mjs --remote
-```
-
-6. 只在通過審核及取得明確授權後，才將經驗證的唯一提交推到新分支。不得使用強制推送、同步全部分支、合併或開啟會觸發預覽的 PR。由於新分支具獨立歷史，不應與 main 合併。核對遠端 SHA 後提供老師 [展示分支首頁](https://github.com/11446043-boop/focusflow-ai-clone/tree/showcase/public-1.1)。此連結在分支推送後才生效。專案根網址仍會顯示 main。
+展示站只追蹤 showcase/public-1.1。請勿改動原本追蹤 main 的服務。舊報告的提交編號與去識別化的公開副本不同。原始 Git Bundle 僅供離線保管。
 
 ## 第二步　新建獨立資料庫
 
 1. 開啟 [Neon Console](https://console.neon.tech/) → New Project，確認 Free，建立專題展示專用的新專案，選 PostgreSQL 16 和接近 Render 的區域。請勿使用正式庫的分支或複製資料。
 2. 在新專案的 Databases 或 Branches → Roles & Databases 新增空資料庫 **focusflow_showcase**。選擇具有建立 vector 擴充套件權限的專用擁有者。勿事先匯入任何資料表。
-3. 點 Connect → 選這個新庫及角色 → 關閉 Connection pooling → 取得直接連線 URI。只在 Render 的 SHOWCASE_DATABASE_URL 祕密欄位貼入從 postgresql 開始到 /focusflow_showcase 結尾的部分，去掉問號及後方查詢字串，保留密碼原有的百分比編碼。程式會對遠端強制 TLS verify-full，請勿關閉憑證驗證。若服務要求額外參數或通道綁定，先停止並調整客戶端。
+3. 在 Connect 複製完整連線字串到 SHOWCASE_DATABASE_URL。只接受 sslmode=require 或 verify-full、channel_binding=require 或 prefer，拒絕重複與其他參數。所有遠端連線均驗證 TLS 憑證及主機名稱。要求通道綁定時必須完成 SCRAM-SHA-256-PLUS。支援 Neon 直接與 -pooler 主機格式，建議先直接連線完成遷移。連線池採交易內設定與鎖定，不使用工作階段持久設定。
 4. 展示程式拒絕同時設定 DATABASE_URL、不同庫名或已存在一般資料表且無展示標記的 public schema。首次啟動在同一筆交易建立 001 至 011、三角色及合成教材。後續重啟會核對標記與遷移。請勿手動偽造標記。若發生錯誤先查 Logs，不要重設其他資料庫。
 
 ## 第三步　取得受限 HTTPS 網址
@@ -73,5 +68,5 @@ node scripts/public-check.mjs --remote
 - 本機 39 項回歸測試全數通過。Docker 建置完成。新增 scripts/check-online.sh 使用無外網容器、臨時專屬 PostgreSQL 16.16 與 pgvector 1.0.0，實際驗證 11 版遷移、餘弦距離、三角色登入、Secure/HttpOnly Cookie、課程教材、管理權限、入口保護、停用註冊、無效 Webhook 拒絕、短片輸出和重啟保留三人四課。第一次重啟驗收遇到容器名稱尚未釋放，改用獨立名稱後整套重跑通過。
 - Docker 測試要求 Web 容器 512 MiB、0.5 CPU，搭配 Node 24.24.0、FFmpeg 5.1.9，單次短片輸出 55,170 位元組。Node 主程序 VmHWM 約 201 MiB，不含 FFmpeg 子程序及資料庫。無法由此推論 Render 免費機型效能，尚未做滿載壓測。
 - 敏感資訊檢查涵蓋歷史文字檔與敏感路徑。命中項目複核為公開帳號名稱、測試設定、執行時隨機產生的密碼變數與本機連線樣板。未發現明文正式金鑰。自動掃描無法保證所有檔案都不含敏感內容，原始 Git 作者資訊仍須私人保管。
-- 尚未驗證 GitHub 遠端推送、Render Blueprint 實際套用、外部 PostgreSQL TLS、付費與配額、實際 HTTPS、Google、LINE、YouTube 及手機真機。Render 控制台現有設定未讀取，也未變更。正式資料庫和既有網站均未操作。
+- 尚未驗證 Render Blueprint 實際套用、外部 PostgreSQL TLS、付費與配額、實際 HTTPS、Google、LINE、YouTube 及手機真機。Render 控制台現有設定未讀取，也未變更。正式資料庫和既有網站均未操作。
 - 停止展示時，先停用測試 LINE Webhook、暫停新站並撤銷外部金鑰。依保留需求先完整備份測試庫，再於另一空庫演練還原。不要把資料庫備份或憑證放進 Git。

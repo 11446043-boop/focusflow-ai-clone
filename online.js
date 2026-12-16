@@ -7,54 +7,82 @@ import { addLessons, exemplars, lessons } from "./scripts/lessons.js";
 
 const env = process.env;
 const digest = (s) => createHash("sha256").update(s).digest();
+import { showcaseURL, checkSecrets, failure } from "./showcase-db.js";
+import { once } from "node:events";
+let stage = "執行環境";
+function step(name) {
+  stage = name;
+  console.log("[展示站]", stage);
+}
 async function start() {
-  const url = new URL(env.SHOWCASE_DATABASE_URL);
+  step("環境檢查：NODE_ENV、DEMO_LOGIN、不得設定 DATABASE_URL");
   if (
     env.NODE_ENV !== "production" ||
-    env.DATABASE_URL ||
-    env.DEMO_LOGIN !== "false" ||
-    url.pathname !== "/focusflow_showcase" ||
-    url.search ||
-    url.hash ||
-    !url.password
+    env.DATABASE_URL !== undefined ||
+    env.DEMO_LOGIN !== "false"
   )
     throw Error();
+  step("展示庫網址：請核對 SHOWCASE_DATABASE_URL、庫名及安全參數");
+  const url = showcaseURL(env.SHOWCASE_DATABASE_URL);
   const secrets = [env.SHOWCASE_GATE, env.JWT_SECRET];
-  if (
-    !secrets.every(
-      (s) => s && s.length >= 32 && s.length <= 128 && /^[!-~]+$/.test(s),
-    ) ||
-    new Set(secrets).size !== 2
-  )
-    throw Error();
+  step("入口密碼及 JWT_SECRET：各 32 至 128 個非空白可見 ASCII 字元且不可重複");
+  checkSecrets(secrets, 32);
   env.DATABASE_URL = url.href;
+  step("載入服務與連接埠設定");
   const { appServer, db } = await import("./server.js");
-  const {
-    rows: [check],
-  } = await db.query(
-    "SELECT current_database() AS name,to_regclass('public.ff_showcase_marker') AS marker, EXISTS(SELECT 1 FROM pg_tables WHERE schemaname='public') AS used",
+  step(
+    url.hostname.split(".")[0].endsWith("-pooler")
+      ? "資料庫連線與認證（Neon 連線池）"
+      : "資料庫連線與認證",
   );
-  if (check.name !== "focusflow_showcase" || (!check.marker && check.used))
-    throw Error();
-  const passwords = [
-    env.SHOWCASE_STUDENT,
-    env.SHOWCASE_TEACHER,
-    env.SHOWCASE_ADMIN,
-  ];
-  if (
-    !check.marker &&
-    (!passwords.every((s) => s?.length >= 20 && s.length <= 128) ||
-      new Set([...secrets, ...passwords]).size !== 5)
-  )
-    throw Error();
   await db.atomic(async (tx) => {
+    step("獨立展示庫與初始化標記檢查");
+    await tx.query("SET LOCAL statement_timeout = '20s'");
     await tx.query("SELECT pg_advisory_xact_lock(987129)");
+    const {
+      rows: [check],
+    } = await tx.query(
+      "SELECT current_database() AS name,to_regclass('public.ff_showcase_marker') AS marker, EXISTS(SELECT 1 FROM pg_tables WHERE schemaname='public') AS used",
+    );
+    if (check.name !== "focusflow_showcase" || (!check.marker && check.used))
+      throw Error();
+    if (check.marker) {
+      if (
+        !(await tx.query("SELECT 1 FROM public.ff_showcase_marker WHERE id=1"))
+          .rows.length
+      )
+        throw Error();
+    } else {
+      step(
+        "首次初始化：SHOWCASE_STUDENT、SHOWCASE_TEACHER、SHOWCASE_ADMIN 各 20 至 128 個非空白可見 ASCII 字元，五組密鑰皆須不同",
+      );
+      checkSecrets(
+        [
+          ...secrets,
+          env.SHOWCASE_STUDENT,
+          env.SHOWCASE_TEACHER,
+          env.SHOWCASE_ADMIN,
+        ],
+        20,
+      );
+    }
+    step("pgvector 可用性與建立權限");
+    await tx.query("CREATE EXTENSION IF NOT EXISTS vector");
+    await tx.query("SELECT '[1,0]'::vector <=> '[1,0]'::vector");
     if (!check.marker)
       await tx.query(
         "CREATE TABLE public.ff_showcase_marker (id integer PRIMARY KEY CHECK(id=1))",
       );
-    await tx.migrate();
+    await tx.migrate((v) =>
+      step("資料庫遷移與校驗 " + String(v).padStart(3, "0")),
+    );
     if (!check.marker) {
+      step("建立三角色展示帳號");
+      const passwords = [
+        env.SHOWCASE_STUDENT,
+        env.SHOWCASE_TEACHER,
+        env.SHOWCASE_ADMIN,
+      ];
       for (const [i, [code, name, role]] of [
         ["s01", "展示學生", "student"],
         ["t01", "展示教師", "teacher"],
@@ -75,17 +103,15 @@ async function start() {
       await tx.query(
         "UPDATE ff_users SET role='teacher',review='approved' WHERE code='t01'",
       );
+      step("寫入合成教材");
       await fixtures(tx);
       await addLessons(tx, appServer);
       await exemplars(tx);
       await tx.query("INSERT INTO public.ff_showcase_marker VALUES (1)");
     }
-    if (
-      !(await tx.query("SELECT 1 FROM public.ff_showcase_marker WHERE id=1"))
-        .rows.length
-    )
-      throw Error();
+    step("提交展示庫交易");
   });
+  step("資料庫健康檢查");
   await db.health();
   appServer.locals.samples = new Map(
     lessons.map((_, i) => [
@@ -118,14 +144,12 @@ async function start() {
     next();
   });
   outer.use(appServer);
-  outer.listen(Number(env.PORT || 3000), "0.0.0.0", () =>
-    console.log("隔離展示站已啟動"),
-  );
+  step("啟動 HTTP 服務");
+  const server = outer.listen(Number(env.PORT || 3000), "0.0.0.0");
+  await once(server, "listening");
+  step("隔離展示站已啟動");
 }
 start().catch((e) => {
-  console.error(
-    "展示站未啟動，請檢查獨立空庫、連線、初始化密碼與遷移",
-    e.code?.match(/^[A-Z0-9_]+$/)?.[0] || "",
-  );
+  console.error(failure(stage, e));
   process.exit(1);
 });

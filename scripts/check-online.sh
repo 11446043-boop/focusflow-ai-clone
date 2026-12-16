@@ -13,11 +13,29 @@ docker run -d --rm --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_P
 trap 'docker stop -t 2 "$app" "$db" >/dev/null 2>&1 || true' EXIT
 sql(){ docker exec "$db" psql -U postgres -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1 -c "$1"; }
 for i in {1..60}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null && break; sleep 1;done
+tls=()
+if [[ ${TEST_TLS:-0} == 1 ]]; then
+ # 在無外網的臨時資料庫產生一次性憑證，只有公開憑證交給測試站。
+ docker exec -u postgres "$db" sh -ec '
+ cd "$PGDATA"
+ umask 077
+ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout server.key -out server.crt -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1" 2>/dev/null
+ sed -i "1i hostssl all all 127.0.0.1/32 scram-sha-256" pg_hba.conf
+ '
+ sql 'ALTER SYSTEM SET ssl=on'
+ sql 'SELECT pg_reload_conf()'
+ cert=$(mktemp)
+ trap 'docker stop -t 2 "$app" "$db" >/dev/null 2>&1 || true; unlink "$cert"' EXIT
+ docker exec "$db" sh -c 'cat "$PGDATA/server.crt"' > "$cert"
+ chmod 644 "$cert"
+ tls=(-v "$cert:/tmp/pg.crt:ro" -e NODE_EXTRA_CA_CERTS=/tmp/pg.crt)
+ export SHOWCASE_DATABASE_URL="${SHOWCASE_DATABASE_URL}?sslmode=require&channel_binding=require"
+fi
 launch(){
- docker run -d --rm --name "$app" --network "container:$db" --memory 512m --cpus 0.5 -e DEMO_LOGIN=false -e JWT_SECRET -e SHOWCASE_DATABASE_URL -e SHOWCASE_GATE "$@" ff-preview:1.1 node online.js >/dev/null
+ docker run -d --rm --name "$app" --network "container:$db" --memory 512m --cpus 0.5 -e DEMO_LOGIN=false -e JWT_SECRET -e SHOWCASE_DATABASE_URL -e SHOWCASE_GATE "${tls[@]}" "$@" ff-preview:1.1 node online.js >/dev/null
  for i in {1..50}; do
  if docker exec "$app" node -e 'fetch("http://127.0.0.1:3000/api/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' 2>/dev/null; then return; fi
- docker logs "$app" >/dev/null || return 1
+ docker logs "$app" > /dev/null || return 1
  sleep 1
  done
  docker logs "$app"; return 1
