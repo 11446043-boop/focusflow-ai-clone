@@ -1,9 +1,57 @@
-# FocusFlow AI v1.2.0 免登入展示部署
+# FocusFlow AI v1.3.0 展示站設定
 
-1. 在 [Render](https://dashboard.render.com/) 只選擇 **focusflow-ai-showcase**，不要操作原本的 focusflow-ai-clone。
-2. 核對 GitHub 分支為 `showcase/public-1.1`、Free、Docker、Docker Command 為 `node online.js`、Health Check Path 為 `/api/health`。若原本已如此設定，無須重新建立服務。請勿改用舊 render.yaml 或將 protected.js 對外當免登入入口。
-3. 點 Manual Deploy → Deploy latest commit。確認部署的是 v1.2 修正版。若系統要求升級付費方案，請停止。既有 Neon 資料不需要遷移或重設。
-4. 等狀態轉成 Live，開啟該服務顯示的 HTTPS 網址，在無痕視窗確認首頁無登入彈窗。網址後加 /api/health 應回傳 ok 為 true、version 為 1.2.0、mode 為 tour。教學影片須可播放並有繁體字幕。/api/admin/users 應回應 404。
-5. 學生可搜尋「學號」，教師可將本機教材加入本分頁，管理員可模擬審核與封存。重新整理應恢復原始資料。使用不同分頁確認互不影響。
+## Render 部署與驗收
 
-展示站不使用 Neon、JWT、Gemini、LINE 或管理員密碼。建議確認備份後，將不需要的環境祕密從公開站的服務範圍移開，切勿刪除共用設定或資料庫。受保護系統仍保留於獨立程序，需自行配置受保護的獨立來源。兩個版本勿共用網域、憑證或入口。
+1. 在 [Render](https://dashboard.render.com/) 只選 **focusflow-ai-showcase**。確認分支為 `showcase/public-1.1`、Free、Docker、Docker Command 為 `node online.js` 或使用映像檔預設指令，Health Check Path 為 `/api/health`。不要修改 main、原本網站或正式資料庫。
+2. 先在 [Google AI Studio](https://aistudio.google.com/api-keys) 確認金鑰所屬專案為免費層，未啟用付費；若無法確認，先停止部署。限制此金鑰僅可使用 Generative Language API。不要把密鑰交給瀏覽器、聊天室、日誌或版本庫。
+3. 在 Render 的 Environment 確認已有 `GEMINI_API_KEY`，不必重新輸入。其餘為選填。若 Events 尚未部署此版，選 Manual Deploy → Deploy latest commit。Live 後在服務的 HTTPS 網址加上 `/api/health`，確認 version 為 1.3.0、mode 為 tour。開啟 `/api/tour/status`，gemini 為 true 只表示有設定，尚未驗證服務可用性。
+4. 用無痕視窗開啟學生 → 智慧問答，輸入「為什麼不能把姓名作為主鍵？」並按提問。確認收到 Gemini 回答，點來源核對原始字幕。按課程摘要、分析本片，輸入「參照另一張表」後按定位片段。教師 → AI 教學短片 → 選秒數 → 生成教學腳本，可編輯下載。每個雲端操作各計一次。請人工核對內容與分鏡時長。
+5. 確認本機搜尋、六部教學影片及角色體驗可用，`/api/admin/users` 應為 404。管理員體驗只操作分頁資料。不要將受保護的 protected.js 設為公開站入口。
+
+## 模型與免費上限
+
+- 預設 `GEMINI_MODEL` 為 `gemini-3.1-flash-lite`，使用 Gemini REST generateContent。若模型無法使用，對照 [免費模型與定價](https://ai.google.dev/gemini-api/docs/pricing) 和 [專案限制](https://aistudio.google.com/rate-limit)，只選該專案可用的免費文字模型。程式不會自動升級或替你變更帳單。應用程式無法判定金鑰的計費層級。
+- `GEMINI_RPM` 每個 IP 或已連結的 LINE 使用者每分鐘最多 4 次，全程序每分鐘上限 8 次。`GEMINI_DAILY_LIMIT` 全站每天最多 20 次，網頁及 LINE 共用，可調低，設 0 停用請求。每日臺灣時間上午八點換日。上游仍有自己的配額，可能提早限制。先扣額度、逾時不重試。遇 429 請稍後再試或使用本機搜尋。
+- 單一程序預設只在暫存目錄存放日期和次數。Render 免費服務重新部署、重建或休眠後可能重設。若需跨重建上限，請先完成下節。公開展示沒有個人保證額度，校園共用 IP 可能合併計算。
+- 問題及字幕會交給 Google 處理。自訂影片名稱與字幕須主動勾選，最多 8 部共 100 段、6000 字。分析本片只送出選定影片的字幕給 Gemini。影片檔留在本機。不使用真實學生個資。時間戳依字幕起點，模型只能選擇字幕編號，引用的語意仍可能有誤。
+
+### 選用 Neon 計量
+
+只在獨立展示資料庫 `focusflow_showcase` 進行。請使用 [Neon](https://console.neon.tech/) 免費專案，勿使用正式資料。先由資料庫擁有者在 SQL Editor 建立專用低權限角色和表，請勿授予其他角色或資料表存取權。
+
+```sql
+CREATE ROLE ff_tour_meter LOGIN;
+CREATE TABLE public.ff_tour_usage (
+  day date PRIMARY KEY,
+  used integer NOT NULL CHECK (used > 0)
+);
+GRANT USAGE ON SCHEMA public TO ff_tour_meter;
+GRANT SELECT, INSERT, UPDATE ON public.ff_tour_usage TO ff_tour_meter;
+```
+
+在 Neon 的 Roles 為該角色設定隨機密碼，透過 Connect 選擇該資料庫及角色。將 HTTPS 控制台提供的 PostgreSQL TLS 連線字串只存入 Render 的 `TOUR_QUOTA_DATABASE_URL`。不可沿用擁有者或正式資料庫的連線。計量使用原子更新，連線或權限錯誤將暫停雲端問答，不會自動切回本機計數。未設定此變數時不連線至資料庫。切換計數方式請於換日後執行，以免當日次數重新計算。
+
+## 選用 LINE 官方帳號
+
+以下「站址」請換成展示站實際 HTTPS 根網址，不含尾端斜線。請使用展示專用頻道，避免覆蓋既有機器人的 Webhook。
+
+1. 進入 [LINE Developers Console](https://developers.line.biz/console/)，建立或選擇 Provider。新增 LINE Login 頻道，選 Web app。在 LINE Login 分頁設定 Callback URL 為「站址/tour/line/callback」。測試期間使用有頻道角色的帳號；對外提供前另確認隱私權說明與發布狀態。
+2. 在 [LINE Official Account Manager](https://manager.line.biz/) 的展示官方帳號，選設定 → Messaging API → 啟用，選擇**同一個 Provider**，讓兩個頻道的使用者識別碼一致。回 Developers 的 Messaging API 頻道取得 Channel secret，於 Messaging API 分頁簽發 Channel access token。勿選付費方案。
+3. 到 Render 展示站 Environment 新增下列變數，儲存並部署。兩種 Channel secret 不可混用。
+
+|變數|來源|
+|---|---|
+|TOUR_URL|展示站 HTTPS 根網址|
+|LINE_LOGIN_ID|LINE Login → Basic settings → Channel ID|
+|LINE_LOGIN_SECRET|LINE Login → Basic settings → Channel secret|
+|LINE_SECRET|Messaging API → Basic settings → Channel secret|
+|LINE_TOKEN|Messaging API → Channel access token|
+
+4. 展示站啟動後，到 Messaging API → Webhook settings，設「站址/tour/line/webhook」，按 Verify，通過後再開啟 Use webhook。如有重複回覆，檢查官方帳號自動回應。勿填入受保護系統的 /line/webhook。
+5. 用手機加入展示官方帳號好友，從站內「學生 → LINE 助教 → 使用 LINE 登入」完成連結。私訊「提問 外鍵是什麼？」後點回答中的影片連結，若手機限制自動播放，請按播放。回站內按解除展示連結，再傳訊確認無法使用模型。模擬綁定按鈕只供練習。
+
+登入只請求 openid，透過 PKCE、state、nonce 與 LINE token 驗證。登入會離開本頁並重設分頁練習。伺服器僅在記憶體暫存連結與事件去重狀態，最長一小時，程序重啟須重新連結。Webhook 使用原始內容驗簽，僅處理個人文字私訊。收到簽章有效的事件先確認接收，再背景回覆，程序中斷時不保證送達。僅傳送「提問 」開頭的已連結問題給 Gemini，僅搜尋內建公開教材，不會讀取個人影片。正式站上線前仍須實測外部供應商回呼、免費額度及手機跳轉。
+
+## 本機驗證
+
+執行 npm ci、npm test。安裝 Chromium、Python Playwright 與 FFmpeg 後，先以不含外部憑證的環境執行 `PORT=4381 node online.js`，另一終端執行 `python3 scripts/tour-test.py` 與 `python3 scripts/tour-ai-test.py`。後者攔截雲端請求，驗證操作與錯誤處理，不會呼叫正式服務。

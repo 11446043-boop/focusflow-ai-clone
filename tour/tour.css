@@ -719,3 +719,40 @@ dialog video {
 main:focus-visible {
   outline: none;
 }
+.notice {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--wash);
+  margin-bottom: 12px;
+}
+.notice strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--violet);
+}
+.notice input {
+  width: auto;
+  accent-color: var(--violet);
+}
+.notice label {
+  font-size: 14px;
+}
+.aiText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#duration {
+  padding: 9px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.realLine {
+  margin-bottom: 18px;
+}
+[aria-busy="true"] [aria-live] {
+  color: var(--violet);
+}

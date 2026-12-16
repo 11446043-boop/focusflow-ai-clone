@@ -85,11 +85,11 @@ function action(key, name, glyph = "arrow-right") {
   return `<button data-do="${key}">${icon(glyph)}${name}</button>`;
 }
 function library() {
-  return `<section id="library"><div class="heading"><h2>操作教學影片</h2><span>6 部影片 · 繁體中文字幕</span></div><div class="grid">${guides.map(([id, title, role, glyph, desc], i) => `<button class="movie c${i}" data-do="watch:${i}"><span class="poster">${icon(glyph)}<em>0${i}　/　${role}</em><b>${icon("play")}</b></span><strong>${title}</strong><small>${desc}</small></button>`).join("")}</div></section>`;
+  return `<section id="library"><div class="heading"><h2>操作教學影片</h2><span>6 部影片 · 繁體中文字幕 · 示範本機模式</span></div><div class="grid">${guides.map(([id, title, role, glyph, desc], i) => `<button class="movie c${i}" data-do="watch:${i}"><span class="poster">${icon(glyph)}<em>0${i}　/　${role}</em><b>${icon("play")}</b></span><strong>${title}</strong><small>${desc}</small></button>`).join("")}</div></section>`;
 }
 function home() {
   main.innerHTML = `<section class="hero"><div><span class="pill">${icon("sparkles")} 互動體驗 · 免登入</span><h1>從好問題開始，<br><span>看懂每一堂課。</span></h1><p>透過影片、逐字稿與智慧問答，回到真正想理解的那一刻。</p><a class="primary" href="#student">${icon("play")} 開始學習</a><a href="#guides">觀看教學 ${icon("arrow-down")}</a></div><img src="art.svg" alt=""></section>
-<div class="heading"><h2>選擇體驗身分</h2><span>操作只在這個分頁生效</span></div><div class="grid">${roles.map(([id, glyph, name, desc], i) => `<a class="role box c${i}" href="#${id}"><i>${icon(glyph)}</i><div><strong>${name}</strong><small>${desc}</small></div>${icon("chevron-right")}</a>`).join("")}</div>${library()}`;
+<div class="heading"><h2>選擇體驗身分</h2><span>角色操作只在這個分頁生效</span></div><div class="grid">${roles.map(([id, glyph, name, desc], i) => `<a class="role box c${i}" href="#${id}"><i>${icon(glyph)}</i><div><strong>${name}</strong><small>${desc}</small></div>${icon("chevron-right")}</a>`).join("")}</div>${library()}`;
 }
 function shell(index, body) {
   const [, glyph, name] = roles[index];
@@ -99,6 +99,75 @@ const stamp = (s) =>
   [Math.floor(s / 60), Math.floor(s % 60)]
     .map((v) => String(v).padStart(2, "0"))
     .join(":");
+let services = {};
+function notice() {
+  return `<div class="notice"><strong>${icon("sparkles")} Gemini · 雲端助教</strong><small>使用雲端功能會將問題與公開課程字幕傳給 Google。請勿輸入個資或機密，回答請對照原文。</small>${lessons.length > 2 ? `<label><input type="checkbox" id="include">同意一併傳送本分頁新增的影片名稱與字幕（不含影片檔）</label>` : ""}</div>`;
+}
+function draftEditor(text) {
+  return `<label>分鏡與旁白<textarea rows="10">${esc(text)}</textarea></label>${action("save", "下載草稿", "arrow-down")}`;
+}
+async function generate(task) {
+  const script = task === "script";
+  const box = script ? $("#composer") : $("#ask");
+  const output = script ? $("#scriptStatus") : $("#answer");
+  if (!box || box.ariaBusy === "true") return;
+  const question = ["ask", "locate"].includes(task)
+    ? $("#question input").value.trim()
+    : "";
+  if (["ask", "locate"].includes(task) && !question)
+    return toast("請先輸入問題或要定位的關鍵字。");
+  const extra = $("#include")?.checked
+    ? lessons.slice(2).map(({ title, cues }) => ({ title, cues }))
+    : [];
+  if (task === "analysis" && active >= 2 && !extra.length)
+    return toast("分析自訂影片前，請先同意傳送字幕。");
+  const data = {
+    task,
+    question,
+    extra,
+    video: task === "analysis" ? active : 0,
+    duration: script ? Number($("#duration").value) : 30,
+  };
+  const buttons = box.querySelectorAll("button,input,select");
+  box.ariaBusy = "true";
+  buttons.forEach((b) => (b.disabled = true));
+  output.textContent = "Gemini 正在閱讀字幕…";
+  try {
+    const response = await fetch("/api/tour/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-FocusFlow": "tour" },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(30000),
+    });
+    const result = await response.json();
+    if (!box.isConnected) return;
+    if (!response.ok) {
+      output.textContent = result.error || "暫時無法處理，請稍後再試。";
+      return;
+    }
+    const sources = result.sources
+      .map(
+        ({ i, t, title, text }) =>
+          `<article>${action("source:" + i + ":" + t, esc(title) + " · " + stamp(t), "play")}<small>${esc(text)}</small></article>`,
+      )
+      .join("");
+    output.innerHTML = `${question ? '<p class="bubble">' + esc(question) + "</p>" : ""}<strong>Gemini · ${{ ask: "課程問答", locate: "片段定位", summary: "課程摘要", analysis: "本片字幕分析", script: "短片腳本" }[task]}</strong><p class="aiText">${script && sources ? "已產生草稿，可在下方編輯與下載。" : esc(result.answer)}</p>${sources || "<small>未找到可核對的字幕段落。</small>"}`;
+    if (script && sources) $("#draft").innerHTML = draftEditor(result.answer);
+  } catch {
+    output.textContent = "連線中斷或逾時，請稍後再試。仍可使用本機功能。";
+  } finally {
+    box.ariaBusy = "false";
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+function realLine() {
+  if (!services.login) return "";
+  return `<section class="box phone realLine"><h3>LINE 登入 · 選用</h3>${
+    services.linked
+      ? `<p>已驗證 LINE 身分，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>請私訊官方帳號「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
+      : '<p>僅連結公開課程，不授予管理權限。離開此頁後，分頁內的練習會重設。</p><a class="primary" href="/tour/line/start">使用 LINE 登入</a>'
+  }</section>`;
+}
 function student() {
   if (archived)
     return shell(
@@ -114,7 +183,7 @@ function student() {
  <div class="between"><span id="progress"></span>${action("resume", "接續觀看", "history")}</div></section>
  <aside class="box"><div class="tabs">${action("captions", "逐字稿", "captions")}${action("ask", "智慧問答", "sparkles")}</div>
  <section id="captions"><input id="search" type="search" aria-label="搜尋逐字稿" placeholder="搜尋這部影片的逐字稿"><div id="cues"></div></section>
- <section id="ask" hidden><h3>${icon("bot")} AI 智慧助教</h3><small>離線展示 · 以關鍵字擷取原文，未呼叫 Gemini。</small><div class="tabs">${action("question", "什麼是外鍵？", "sparkles")}</div><form id="question"><input maxlength="120" required aria-label="課程問題" placeholder="輸入課程問題"><button class="primary">提問</button></form><div id="answer" aria-live="polite"></div></section></aside></div>`,
+ <section id="ask" hidden><h3>${icon("bot")} AI 智慧助教</h3>${services.gemini ? notice() + "<small>提問與定位會搜尋跨片字幕，分析僅使用目前影片。</small>" : "<small>本機搜尋 · 以關鍵字擷取原文，未呼叫 Gemini。</small>"}<div class="tabs">${action("question", "什麼是外鍵？", "sparkles")}${services.gemini ? action("ai:summary", "課程摘要", "book-open") + action("ai:analysis", "分析本片", "captions") : ""}</div><form id="question"><input maxlength="120" required aria-label="課程問題" placeholder="輸入課程問題"><button class="primary">提問</button></form>${services.gemini ? `<div class="tabs">${action("ai:locate", "定位片段", "clock")}${action("local", "本機搜尋", "history")}</div>` : ""}<div id="answer" aria-live="polite"></div></section></aside></div>`,
   );
   const video = $("#lesson");
   function progress() {
@@ -150,6 +219,7 @@ function student() {
   panel("captions");
   $("#question").onsubmit = (e) => {
     e.preventDefault();
+    if (services.gemini) return generate("ask");
     $("#answer").innerHTML = answer($("#question input").value);
   };
 }
@@ -200,7 +270,7 @@ function teacher() {
   shell(
     1,
     `<div class="heading"><h2>資料庫管理</h2><a href="#short">${icon("sparkles")} AI 教學短片</a></div><div class="layout"><section class="box"><h3>${icon("video")} 上傳教學影片</h3>
- <small>本機預覽限定，檔案不會傳到伺服器。請使用有授權的教材。</small>
+ <small>影片檔只在本機預覽。自訂字幕預設留在分頁，使用雲端助教時可選擇傳送。請使用有授權的教材。</small>
  <form id="upload"><label>影片名稱<input name="title" required maxlength="50" placeholder="例如：資料表設計"></label><label>選擇影片 · MP4 或 WebM，最多 512 MiB<input type="file" name="file" required accept="video/mp4,video/webm"></label>
  <video id="preview" controls playsinline hidden></video>
  <label>繁體中文逐字稿 · 每行使用 分:秒 加上文字<textarea rows="3" name="cues" maxlength="6000" placeholder="00:00 課程介紹" required></textarea></label>
@@ -288,14 +358,14 @@ function admin() {
 function short() {
   shell(
     1,
-    `<div class="heading"><h2>AI 教學短片</h2><a href="#teacher">回到課程</a></div><div class="layout"><section class="box"><h3>從逐字稿整理分鏡</h3><p>離線示範取用課程原句，正式版可由 Gemini 草擬。</p>${action("draft", "整理主鍵與外鍵分鏡", "sparkles")}<div id="draft"></div></section>
+    `<div class="heading"><h2>AI 教學短片</h2><a href="#teacher">回到課程</a></div><div class="layout"><section class="box" id="composer"><h3>從逐字稿整理分鏡</h3>${services.gemini ? `${notice()}<label>短片長度 <select id="duration">${[30, 60, 90].map((s) => `<option value="${s}">${s} 秒</option>`).join("")}</select></label><div class="tabs">${action("ai:script", "生成教學腳本", "sparkles")}</div><div id="scriptStatus" aria-live="polite"></div>` : ""}<p>本機示範可直接整理課程原句。重新產生會取代目前草稿。</p>${action("draft", "整理主鍵與外鍵分鏡", "sparkles")}<div id="draft"></div></section>
  <aside class="box"><video id="recap" src="/media/recap.mp4" controls playsinline></video><small>預製範例 · 國語合成配音與逐句字幕，編輯草稿不會改變影片。</small><a class="primary" href="/media/recap.mp4" download>下載示範短片</a></aside></div>`,
   );
 }
 function line() {
   shell(
     0,
-    `<div class="heading"><h2>LINE 智慧助教</h2><a href="#student">回到課程</a></div><section class="box phone"><h3>${icon("bot")} FocusFlow 助教</h3><small>操作模擬 · 不連線至 LINE 或 Gemini，不需真實帳號。</small><div id="chat">${lines.join("")}</div><div class="tabs">${!linked ? action("link", "模擬綁定", "check") : !selected ? action("select", "選課 IM301", "book-open") : action("askline", "主鍵是什麼？", "send") + action("reset", "重新體驗", "history")}</div>${selected ? '<form id="message"><input placeholder="輸入課內問題" aria-label="私訊" maxlength="120" required><button>送出</button></form>' : ""}</section>`,
+    `<div class="heading"><h2>LINE 智慧助教</h2><a href="#student">回到課程</a></div>${realLine()}<section class="box phone"><h3>${icon("bot")} FocusFlow 助教</h3><small>操作模擬 · 不連線至 LINE 或 Gemini，不需真實帳號。</small><div id="chat">${lines.join("")}</div><div class="tabs">${!linked ? action("link", "模擬綁定", "check") : !selected ? action("select", "選課 IM301", "book-open") : action("askline", "主鍵是什麼？", "send") + action("reset", "重新體驗", "history")}</div>${selected ? '<form id="message"><input placeholder="輸入課內問題" aria-label="私訊" maxlength="120" required><button>送出</button></form>' : ""}</section>`,
   );
   if (selected)
     $("#message").onsubmit = (e) => {
@@ -318,7 +388,15 @@ function render() {
   if (dialog.open) dialog.close();
   const key = location.hash.slice(1);
   const page = { student, teacher, admin, short, line };
-  if (Object.hasOwn(page, key)) page[key]();
+  const play = key.match(/^play\/([01])\/(0|8|16)$/);
+  if (play && !archived) {
+    active = Number(play[1]);
+    student();
+    jump(Number(play[2]));
+  } else if (key === "line-error") {
+    line();
+    toast("LINE 登入未完成，請重新連結。");
+  } else if (Object.hasOwn(page, key)) page[key]();
   else if (key === "guides") main.innerHTML = library();
   else home();
   main.focus({ preventScroll: true });
@@ -328,6 +406,25 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-do]");
   if (!b) return;
   const [cmd, a, t] = b.dataset.do.split(":");
+  if (cmd === "ai") return generate(a);
+  if (cmd === "local")
+    $("#answer").innerHTML = answer($("#question input").value);
+  if (cmd === "logout") {
+    b.disabled = true;
+    fetch("/tour/line/logout", {
+      method: "POST",
+      headers: { "X-FocusFlow": "tour" },
+    })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        services.linked = false;
+        if (b.isConnected) line();
+      })
+      .catch(() => {
+        b.disabled = false;
+        toast("無法解除連結，請稍後重試。");
+      });
+  }
   if (cmd === "watch") watch(+a);
   if (cmd === "pick" || cmd === "source") {
     clearPreview();
@@ -356,6 +453,8 @@ document.addEventListener("click", (e) => {
     admin();
   }
   if (cmd === "draft") {
+    const status = $("#scriptStatus");
+    if (status) status.replaceChildren();
     $("#draft").innerHTML =
       `<label>逐句旁白<textarea rows="5" maxlength="280">${esc(
         lessons
@@ -395,8 +494,16 @@ document.addEventListener("click", (e) => {
     line();
   }
 });
-fetch("/lessons.json")
-  .then((r) => r.json())
+Promise.all([
+  fetch("/lessons.json").then((r) => r.json()),
+  fetch("/api/tour/status", { cache: "no-store" })
+    .then((r) => r.json())
+    .catch(() => ({})),
+])
+  .then(([data, status]) => {
+    services = status;
+    return data;
+  })
   .then((data) => {
     lessons = data.map(([title, desc, ...rows], i) => ({
       title,
