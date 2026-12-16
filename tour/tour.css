@@ -795,3 +795,13 @@ iframe#lesson {
 #ytForm small {
   margin-top: 8px;
 }
+
+/* v1.5: the evidence/source state is part of the learning workflow. */
+.source-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:12px 0; padding:10px 12px; background:var(--wash); border-radius:10px; color:var(--ink); font-size:.875rem; }
+.source-status a, .script-link { color:var(--violet); text-decoration:underline; }
+.notice .consent { display:flex; align-items:flex-start; gap:8px; }
+.notice .consent input { width:auto; flex:none; margin-top:6px; }
+.evidence { display:block; margin:8px 0; color:var(--dim); }
+.script-link { margin-top:12px; }
+.tabs { flex-wrap:wrap; }
+.box { min-width:0; overflow-wrap:anywhere; }

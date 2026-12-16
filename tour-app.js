@@ -29,17 +29,19 @@ export function createApp(options = {}) {
   app.get("/api/health", (_, res) =>
     res
       .set("Cache-Control", "no-store")
-      .json({ ok: true, version: "1.4.0", mode: "tour" }),
+      .json({ ok: true, version: "1.5.0", mode: "tour" }),
   );
   // 僅首次使用選配路由時載入，並行請求共用一份限流和登入狀態。
   let services;
   async function loadServices() {
-    const [{ createTutor, mountTutor }, { mountLine }] = await Promise.all([
+    const [{ createTutor, mountTutor }, { mountLine }, { mountVideo }] = await Promise.all([
       import("./tour-ai.js"),
       import("./tour-line.js"),
+      import("./tour-video.js"),
     ]);
     const router = express.Router();
     const tutor = createTutor(options);
+    mountVideo(router, options);
     mountTutor(router, tutor, express.json({ limit: "48kb", inflate: false }));
     mountLine(
       router,
