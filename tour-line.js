@@ -7,7 +7,8 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { parseCookie } from "cookie";
-import { builtins } from "./tour-ai.js";
+import { createCatalog, mountCatalog, courseTask } from "./tour-catalog.js";
+import { chunks } from "./tour/youtube.js";
 const random = () => randomBytes(32).toString("base64url");
 const hash = (s) => createHash("sha256").update(s).digest("base64url");
 const cookie = (req, name) =>
@@ -16,7 +17,8 @@ const flags = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
 const loginHost = "https://api.line.me/oauth2/v2.1/";
 const loginWindow = 10 * 60 * 1000;
 // 只記錄固定分類與 HTTP 狀態，不記錄授權碼、憑證、Cookie 或 LINE 使用者資料。
-const lineFailure = (reason) => Object.assign(new Error("LINE login failed"), { reason });
+const lineFailure = (reason) =>
+  Object.assign(new Error("LINE login failed"), { reason });
 function validBase(value) {
   try {
     const url = new URL(value);
@@ -30,13 +32,12 @@ export function mountLine(
   app,
   tutor,
   raw,
-  { env = process.env, request = fetch, now = Date.now } = {},
+  { env = process.env, request = fetch, now = Date.now, catalogDB } = {},
 ) {
-  const {
-    LINE_SECRET: key,
-    LINE_TOKEN: token,
-  } = env;
-  const base = String(env.TOUR_URL || "").trim().replace(/\/$/, ""),
+  const { LINE_SECRET: key, LINE_TOKEN: token } = env;
+  const base = String(env.TOUR_URL || "")
+      .trim()
+      .replace(/\/$/, ""),
     id = String(env.LINE_LOGIN_ID || "").trim(),
     secret = String(env.LINE_LOGIN_SECRET || "").trim();
   const login = Boolean(validBase(base) && id && secret);
@@ -47,24 +48,44 @@ export function mountLine(
     linked = new Map(),
     seen = new Map();
   // 將短效登入狀態加密並綁定 state，Render 重啟後亦可安全完成回呼。
-  const flowKey = createHmac("sha256", secret).update("focusflow-line-flow-v1").digest();
+  const flowKey = createHmac("sha256", secret)
+    .update("focusflow-line-flow-v1")
+    .digest();
   function seal(state, flow) {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", flowKey, iv);
     cipher.setAAD(Buffer.from(state));
-    const body = Buffer.concat([cipher.update(JSON.stringify(flow), "utf8"), cipher.final()]);
+    const body = Buffer.concat([
+      cipher.update(JSON.stringify(flow), "utf8"),
+      cipher.final(),
+    ]);
     return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
   }
   function unseal(state, value) {
     if (!value || value.length > 1024) return null;
     try {
       const raw = Buffer.from(value, "base64url");
-      const decipher = createDecipheriv("aes-256-gcm", flowKey, raw.subarray(0, 12));
+      const decipher = createDecipheriv(
+        "aes-256-gcm",
+        flowKey,
+        raw.subarray(0, 12),
+      );
       decipher.setAAD(Buffer.from(state));
       decipher.setAuthTag(raw.subarray(12, 28));
-      const flow = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
-      return typeof flow.nonce === "string" && typeof flow.verifier === "string" && Number.isFinite(flow.expires) ? flow : null;
-    } catch { return null; }
+      const flow = JSON.parse(
+        Buffer.concat([
+          decipher.update(raw.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8"),
+      );
+      return typeof flow.nonce === "string" &&
+        typeof flow.verifier === "string" &&
+        Number.isFinite(flow.expires)
+        ? flow
+        : null;
+    } catch {
+      return null;
+    }
   }
   function clean(map) {
     for (const [k, v] of map) if (v.expires <= now()) map.delete(k);
@@ -81,6 +102,8 @@ export function mountLine(
       linked: !!current(req),
     }),
   );
+  const catalog = createCatalog({ env, catalogDB });
+  mountCatalog(app, catalog, current, login ? base : null, tutor);
   if (!login) return;
   app.use("/tour/line", (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -95,7 +118,10 @@ export function mountLine(
       verifier = random();
     const flow = { nonce, verifier, expires: now() + loginWindow };
     pending.set(state, { expires: flow.expires });
-    res.cookie("__Host-tour-flow-" + state, seal(state, flow), { ...flags, maxAge: loginWindow });
+    res.cookie("__Host-tour-flow-" + state, seal(state, flow), {
+      ...flags,
+      maxAge: loginWindow,
+    });
     const params = new URLSearchParams({
       response_type: "code",
       client_id: id,
@@ -118,13 +144,26 @@ export function mountLine(
         body: new URLSearchParams(fields),
         signal: AbortSignal.timeout(15000),
       });
-    } catch { throw lineFailure(path + "-network"); }
+    } catch {
+      throw lineFailure(path + "-network");
+    }
     if (!r.ok) {
       const response = await r.json().catch(() => ({}));
-      const kind = ["invalid_client", "invalid_grant", "invalid_request", "unauthorized_client"].includes(response?.error) ? response.error : "http-" + r.status;
+      const kind = [
+        "invalid_client",
+        "invalid_grant",
+        "invalid_request",
+        "unauthorized_client",
+      ].includes(response?.error)
+        ? response.error
+        : "http-" + r.status;
       throw lineFailure(path + "-" + kind);
     }
-    try { return await r.json(); } catch { throw lineFailure(path + "-response"); }
+    try {
+      return await r.json();
+    } catch {
+      throw lineFailure(path + "-response");
+    }
   }
   app.get("/tour/line/callback", async (req, res) => {
     const { state, code } = req.query;
@@ -132,7 +171,8 @@ export function mountLine(
       console.warn("[LINE Login] " + reason);
       return res.redirect("/#line-error/" + reason);
     };
-    if (typeof state !== "string" || !/^[a-f0-9]{64}$/.test(state)) return fail("state");
+    if (typeof state !== "string" || !/^[a-f0-9]{64}$/.test(state))
+      return fail("state");
     clean(used);
     if (used.has(state)) return fail("used");
     const flow = unseal(state, cookie(req, "tour-flow-" + state));
@@ -140,7 +180,8 @@ export function mountLine(
     pending.delete(state);
     res.clearCookie("__Host-tour-flow-" + state, flags);
     if (flow.expires <= now()) return fail("expired");
-    if (req.query.error || typeof code !== "string" || !code) return fail("authorization");
+    if (req.query.error || typeof code !== "string" || !code)
+      return fail("authorization");
     if (used.size >= 5000) return fail("busy");
     used.set(state, { expires: flow.expires });
     try {
@@ -152,7 +193,8 @@ export function mountLine(
         client_secret: secret,
         code_verifier: flow.verifier,
       });
-      if (typeof tokens?.id_token !== "string" || !tokens.id_token) return fail("token-response");
+      if (typeof tokens?.id_token !== "string" || !tokens.id_token)
+        return fail("token-response");
       const claim = await exchange("verify", {
         id_token: tokens.id_token,
         client_id: id,
@@ -163,7 +205,8 @@ export function mountLine(
         claim.aud !== id ||
         claim.nonce !== flow.nonce ||
         !(claim.exp * 1000 > now()) ||
-        !claim.sub
+        typeof claim.sub !== "string" ||
+        !claim.sub.trim()
       )
         return fail("identity");
       const who = hash(claim.sub),
@@ -219,6 +262,148 @@ export function mountLine(
       );
     }
   });
+  async function handle(text, session, who) {
+    const pick = text.match(/^選片\s*([1-9]\d{0,9})$/u);
+    const choice = text.match(/^答案\s*([1-4])$/u);
+    const section = text.match(/^段落\s*([1-9]\d{0,3})$/u);
+    const query = text.match(/^(提問|定位)\s+(.+)$/su);
+    const simple = { 摘要: "summary", 測驗: "quiz", 心智圖: "map" };
+    const task = query
+      ? query[1] === "定位"
+        ? "locate"
+        : "ask"
+      : Object.hasOwn(simple, text)
+        ? simple[text]
+        : null;
+    const unavailable = () => {
+      delete session.course;
+      delete session.quiz;
+      delete session.part;
+      return {
+        text: "影片不存在或已下架，請輸入「課程」重新選片。",
+        buttons: ["課程"],
+      };
+    };
+    if (!pick && !choice && !section && !task) {
+      const all = await catalog.list();
+      const pages = Math.ceil(all.length / 8);
+      const page = Math.max(
+        1,
+        Math.min(
+          pages,
+          Number(text.match(/^(?:清單|課程)\s*(\d+)$/u)?.[1]) || 1,
+        ),
+      );
+      const rows = all.slice(8 * (page - 1), 8 * page);
+      return {
+        text:
+          "公開課程 · " +
+          page +
+          " / " +
+          pages +
+          "\n" +
+          rows.map((c) => "選片 " + c.id + "　" + c.title).join("\n") +
+          "\n請先選片，再輸入「提問 關鍵字」、「定位 關鍵字」、摘要、心智圖或測驗。未選片時提問僅限內建課程，其餘使用第一部。問題與所選教材將送至 Gemini。",
+        buttons: [
+          ...rows.map((c) => "選片 " + c.id),
+          ...(page > 1 ? ["課程 " + (page - 1)] : []),
+          ...(page < pages ? ["課程 " + (page + 1)] : []),
+        ],
+      };
+    }
+    const id = pick ? Number(pick[1]) : session.course;
+    const row = await catalog.find(id ?? 1);
+    if (!row) return unavailable();
+    const count = row.cues ? chunks(row.cues).length : 0;
+    if (pick || section) {
+      const n = section ? Number(section[1]) : 1;
+      if (section && (!id || n > count))
+        return { text: "請先選擇有字幕的公開影片及有效段落。" };
+      session.course = id;
+      session.part = n - 1;
+      delete session.quiz;
+      return {
+        text:
+          "已選擇「" +
+          row.title +
+          "」" +
+          (count > 1
+            ? " · 第 " + n + " / " + count + " 段，可輸入「段落 2」切換。"
+            : "") +
+          (id > 2 && !count
+            ? "\n將使用 Gemini 公開影片分析，回看時間為估計值。"
+            : "") +
+          "\n輸入「提問 關鍵字」、「定位 關鍵字」、摘要、心智圖或測驗。",
+      };
+    }
+    if (choice) {
+      const q = session.quiz,
+        n = Number(choice[1]) - 1;
+      if (!q) return { text: "請先輸入「測驗」取得題目。" };
+      if (n >= q.choices.length) return { text: "請選擇題目中的選項編號。" };
+      delete session.quiz;
+      return {
+        text:
+          (q.correct === n
+            ? "答對了！"
+            : "再複習一次，正解是「" + q.choices[q.correct] + "」。") +
+          "\n" +
+          q.why +
+          "\n" +
+          q.link,
+      };
+    }
+    const part = session.part ?? 0;
+    const question = query?.[2]?.trim() || "";
+    const body =
+      id === undefined && task === "ask"
+        ? { task, question }
+        : courseTask(row, { task, question, part });
+    let result;
+    try {
+      result = await tutor.run(body, "line:" + who, { line: true });
+    } catch (error) {
+      return { text: error.status ? error.message : "暫時無法完成分析。" };
+    }
+    if (id !== session.course || part !== (session.part ?? 0)) return;
+    if (id > 2 && !(await catalog.find(id, false))) return unavailable();
+    const link = (c) =>
+      id > 2
+        ? base + "/#course/" + id + "/" + Number(c.t.toFixed(3))
+        : base + "/#play/" + c.i + "/" + c.t;
+    const prefix =
+      result.evidence === "youtube-estimate"
+        ? "Gemini · 影音估計位置｜"
+        : "Gemini｜";
+    if (task === "quiz") {
+      const q = result.items[0];
+      session.quiz = { ...q, link: link(result.sources[q.source]) };
+      return {
+        text:
+          prefix +
+          "隨堂測驗｜" +
+          q.question +
+          "\n" +
+          q.choices.map((c, i) => i + 1 + ". " + c).join("\n") +
+          "\n請回覆「答案 1」等選項編號。",
+      };
+    }
+    const details =
+      task === "map"
+        ? result.items
+            .map((x) => "\n◆ " + x.topic + "\n" + x.points.join("、"))
+            .join("")
+        : "";
+    return {
+      text:
+        prefix +
+        (result.answer + details).slice(0, 3400) +
+        result.sources
+          .slice(0, 3)
+          .map((c) => "\n" + c.title + " · " + c.t + " 秒\n" + link(c))
+          .join(""),
+    };
+  }
   async function respond(e) {
     const who = hash(e.source.userId),
       text = e.message.text.trim();
@@ -229,109 +414,30 @@ export function mountLine(
     const session = [...linked.values()].find(
       (s) => s.who === who && s.expires > now(),
     );
+    let commands = [];
     if (session) {
-      const pick = text.match(/^選片\s*([12])$/u);
-      const choice = text.match(/^答案\s*([1-4])$/u);
-      if (pick) {
-        session.video = Number(pick[1]) - 1;
-        delete session.quiz;
-        reply =
-          "已選擇「" +
-          builtins[session.video].title +
-          "」。可輸入「摘要」、「測驗」或「提問 加上問題」。";
-      } else if (choice) {
-        const q = session.quiz;
-        const n = Number(choice[1]) - 1;
-        if (!q) reply = "請先輸入「測驗」取得題目。";
-        else if (n >= q.choices.length) reply = "請選擇題目中的選項編號。";
-        else {
-          reply =
-            (q.correct === n
-              ? "答對了！"
-              : "再複習一次，正解是「" + q.choices[q.correct] + "」。") +
-            "\n" +
-            q.why +
-            "\n" +
-            q.link;
-          delete session.quiz;
-        }
-      } else if (
-        /^提問\s+\S/u.test(text) ||
-        ["摘要", "測驗", "心智圖"].includes(text)
-      ) {
-        const task =
-          { 摘要: "summary", 測驗: "quiz", 心智圖: "map" }[text] || "ask";
-        const video = session.video;
-        const body = {
-          task,
-          question: task === "ask" ? text.replace(/^提問\s+/u, "") : "",
-        };
-        if (video !== undefined || task !== "ask") {
-          body.video = video ?? 0;
-          body.scope = "current";
-        }
-        try {
-          const result = await tutor.run(body, "line:" + who);
-          if (
-            ![...linked.values()].includes(session) ||
-            session.expires <= now() ||
-            video !== session.video
-          )
-            return;
-          const link = (c) => base + "/#play/" + c.i + "/" + c.t;
-          if (task === "quiz") {
-            const q = result.items[0];
-            session.quiz = { ...q, link: link(result.sources[q.source]) };
-            reply =
-              "Gemini 隨堂測驗｜" +
-              q.question +
-              "\n" +
-              q.choices.map((c, i) => i + 1 + ". " + c).join("\n") +
-              "\n請回覆「答案 1」等選項編號。";
-          } else {
-            const details =
-              task === "map"
-                ? result.items
-                    .map((x) => "\n◆ " + x.topic + "\n" + x.points.join("、"))
-                    .join("")
-                : "";
-            reply =
-              "Gemini｜" +
-              (result.answer + details).slice(0, 3500) +
-              result.sources
-                .slice(0, 3)
-                .map(
-                  (c) =>
-                    "\n" +
-                    builtins[c.i].title +
-                    " · " +
-                    c.t +
-                    " 秒\n" +
-                    link(c),
-                )
-                .join("");
-          }
-        } catch (err) {
-          reply = err.message;
-        }
-      } else
-        reply =
-          "資料庫管理｜" +
-          builtins.map((l, i) => "選片 " + (i + 1) + " " + l.title).join("\n") +
-          "\n請輸入「選片 1」或「選片 2」。未選片時，提問搜尋全課，摘要、心智圖與測驗使用第一部。僅使用公開教材，雲端請求會送至 Gemini。";
-    }
-    const commands = session
-      ? [
-          "選片 1",
-          "選片 2",
+      try {
+        const result = await handle(text, session, who);
+        if (
+          !result ||
+          ![...linked.values()].includes(session) ||
+          session.expires <= now()
+        )
+          return;
+        reply = result.text;
+        commands = result.buttons || [
+          "課程",
           "摘要",
           "心智圖",
           "測驗",
           ...(session.quiz
             ? session.quiz.choices.map((_, i) => "答案 " + (i + 1))
             : []),
-        ]
-      : [];
+        ];
+      } catch {
+        reply = "公開課程暫時無法同步，請稍後重新輸入「課程」。";
+      }
+    }
     const message = { type: "text", text: reply };
     if (commands.length)
       message.quickReply = {

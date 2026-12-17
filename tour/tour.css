@@ -975,3 +975,14 @@ iframe#lesson {
 #study #pdfInfo {
   line-height: 1.65;
 }
+#publishing, .publishForm {margin:18px 0; padding:16px;border-radius:16px;background:var(--wash);}
+.publishForm {background:var(--paper);margin-bottom:0}
+.publishForm input {width:auto;margin-right:8px;accent-color:var(--violet)}
+.publishForm label {font-weight:500;font-size:.94rem}
+.libraryHeader {display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+.libraryHeader strong {color:var(--violet)}
+.catalogCard {display:flex;flex-direction:column;align-items:start;gap:10px;min-width:0;margin:0}
+.catalogCard h3 {flex:1;align-items:start}
+.catalogCard button {margin:0}
+#myIdentity summary {cursor:pointer;color:var(--violet);padding:14px 0}
+#myIdentity code {display:block;overflow-wrap:anywhere}

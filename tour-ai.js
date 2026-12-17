@@ -219,7 +219,7 @@ export function createTutor({
   const model = env.GEMINI_MODEL || "gemini-3.1-flash-lite";
   const reserve = budget(env, now, directory);
   const ready = Boolean(key && /^gemini-[a-z0-9.-]+$/.test(model));
-  async function run(body, who) {
+  async function run(body, who, {line=false}={}) {
     try {
       if (!ready) throw new Problem(503, "尚未設定 Gemini，仍可使用本機搜尋。");
       const { refs, objective, prompt, direct, youtube } = prepare(body);
@@ -245,7 +245,7 @@ export function createTutor({
         {
           method: "POST",
           redirect: "error",
-          signal: AbortSignal.timeout(direct ? 82000 : 22000),
+          signal: AbortSignal.timeout(direct ? (line ? 35000 : 82000) : 22000),
           headers: {
             "x-goog-api-key": key,
             "Content-Type": "application/json",

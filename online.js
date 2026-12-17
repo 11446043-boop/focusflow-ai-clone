@@ -24,7 +24,7 @@ const server = createServer((req, res) => {
   res.end();
 });
 server.on("error", (err) => fail("監聽", err));
-log("開始啟動 v1.6.1");
+log("開始啟動 v1.7.0");
 server.listen(port, "0.0.0.0", async () => {
   log(`已監聽 0.0.0.0:${port}`);
   const timeout = setTimeout(() => fail("載入核心逾時"), 15000);
@@ -36,6 +36,7 @@ server.listen(port, "0.0.0.0", async () => {
         "tour.css",
         "youtube.js",
         "study.js",
+        "catalog.js",
         "exports.js",
         "lesson0.mp4",
       ].map((file) => access(new URL("./tour/" + file, import.meta.url))),

@@ -1,10 +1,12 @@
-# FocusFlow AI v1.6.0 展示站設定
+# FocusFlow AI v1.7.0 展示站設定
+
+請先閱讀 [公開課程同步與部署驗收](course-sync.md)。候選分支尚未核准時請勿切換服務或變更環境。
 
 ## Render 部署與驗收
 
 1. 在 [Render](https://dashboard.render.com/) 只選 **focusflow-ai-showcase**。確認分支為 `showcase/public-1.1`、Free、Docker、Docker Command 為 `node online.js` 或使用映像檔預設指令，Health Check Path 為 `/api/health`。不要修改 main、原本網站或正式資料庫。
 2. 先在 [Google AI Studio](https://aistudio.google.com/api-keys) 確認金鑰所屬專案為免費層，未啟用付費；若無法確認，先停止部署。限制此金鑰僅可使用 Generative Language API。不要把密鑰交給瀏覽器、聊天室、日誌或版本庫。
-3. 在 Render 的 Environment 確認已有 `GEMINI_API_KEY`，不必重新輸入。其餘為選填。若 Events 尚未部署此版，選 Manual Deploy → Deploy latest commit。Live 後在服務的 HTTPS 網址加上 `/api/health`，確認 version 為 1.6.0、mode 為 tour。開啟 `/api/tour/status`，gemini 為 true 只表示有設定，尚未驗證服務可用性。
+3. 在 Render 的 Environment 確認已有 `GEMINI_API_KEY`，不必重新輸入。其餘為選填。若 Events 尚未部署此版，選 Manual Deploy → Deploy latest commit。Live 後在服務的 HTTPS 網址加上 `/api/health`，確認 version 為 1.7.0、mode 為 tour。開啟 `/api/tour/status`，gemini 為 true 只表示有設定，尚未驗證服務可用性。
 4. 用無痕視窗開啟學生 → 智慧問答，輸入「為什麼不能把姓名作為主鍵？」並按提問。確認收到 Gemini 回答，點來源核對原始字幕。按課程摘要、分析本片，輸入「參照另一張表」後按定位片段。教師 → AI 教學短片 → 選秒數 → 生成教學腳本，可編輯下載。每個雲端操作各計一次。請人工核對內容與分鏡時長。
 5. 確認本機搜尋、六部教學影片及角色體驗可用，`/api/admin/users` 應為 404。管理員體驗只操作分頁資料。不要將受保護的 protected.js 設為公開站入口。
 
@@ -12,7 +14,7 @@
 
 沿用原有服務及網址。根目錄為儲存庫根目錄，Dockerfile Path 為 `./Dockerfile`，預設最後一個建置階段為 showcase。不需手動設定 PORT，不要選擇 protected 或設定資料庫遷移當作啟動命令。若 Docker Command 曾被覆寫，請在既有展示站確認為 `node online.js`。不要對原站套用 render.yaml。
 
-日誌依序顯示「開始啟動 v1.6.0」、「已監聽」及「首頁與 /api/health 已就緒」。剛開埠時可短暫收到 503。就緒表示核心路由及首頁檔案可用。Gemini、Neon、LINE 不參與健康檢查。若沒有第一行，請檢查 Events 的提交及映像檔、Docker Command、執行階段錯誤。若已就緒仍逾時，請比對日誌記錄的埠號與 Render 指派值，核對 Health Check Path 和服務事件，勿分享環境變數。
+日誌依序顯示「開始啟動 v1.7.0」、「已監聽」及「首頁與 /api/health 已就緒」。剛開埠時可短暫收到 503。就緒表示核心路由及首頁檔案可用。Gemini、Neon、LINE 不參與健康檢查。若沒有第一行，請檢查 Events 的提交及映像檔、Docker Command、執行階段錯誤。若已就緒仍逾時，請比對日誌記錄的埠號與 Render 指派值，核對 Health Check Path 和服務事件，勿分享環境變數。
 
 YouTube 確認方式為教師 → 匯入 YouTube → 輸入具嵌入權限的網址，貼上本人或授權字幕 → 加入並觀看。點播放、測試逐字稿時間，勾選同意及範圍後，再按分析本片。官方播放器內的 CC 不能直接當作可取用的文字。手機若限制自動播放，需手動按播放。
 
@@ -37,7 +39,7 @@ GRANT USAGE ON SCHEMA public TO ff_tour_meter;
 GRANT SELECT, INSERT, UPDATE ON public.ff_tour_usage TO ff_tour_meter;
 ```
 
-在 Neon 的 Roles 為該角色設定隨機密碼，透過 Connect 選擇該資料庫及角色。將 HTTPS 控制台提供的 PostgreSQL TLS 連線字串只存入 Render 的 `TOUR_QUOTA_DATABASE_URL`。不可沿用擁有者或正式資料庫的連線。計量使用原子更新，連線或權限錯誤將暫停雲端問答，不會自動切回本機計數。未設定此變數時不連線至資料庫。切換計數方式請於換日後執行，以免當日次數重新計算。
+在 Neon 的 Roles 為該角色設定隨機密碼，透過 Connect 選擇該資料庫及角色。將 HTTPS 控制台提供的 PostgreSQL TLS 連線字串只存入 Render 的 `TOUR_QUOTA_DATABASE_URL`。不可沿用擁有者或正式資料庫的連線。計量使用原子更新，連線或權限錯誤將暫停雲端問答，不會自動切回本機計數。未設定此變數時計量只用本機檔案。切換計數方式請於換日後執行，以免當日次數重新計算。
 
 ## 選用 LINE 官方帳號
 
@@ -58,9 +60,9 @@ GRANT SELECT, INSERT, UPDATE ON public.ff_tour_usage TO ff_tour_meter;
 4. 展示站啟動後，到 Messaging API → Webhook settings，設「站址/tour/line/webhook」，按 Verify，通過後再開啟 Use webhook。如有重複回覆，檢查官方帳號自動回應。勿填入受保護系統的 /line/webhook。
 5. 用手機加入展示官方帳號好友，從站內「學生 → LINE 助教 → 使用 LINE 登入」完成連結。私訊「提問 外鍵是什麼？」後點回答中的影片連結，若手機限制自動播放，請按播放。回站內按解除展示連結，再傳訊確認無法使用模型。模擬綁定按鈕只供練習。
 
-登入只請求 openid，透過 PKCE、state、nonce 與 LINE token 驗證。登入會離開本頁並重設分頁練習。伺服器僅在記憶體暫存連結與事件去重狀態，最長一小時，程序重啟須重新連結。Webhook 使用原始內容驗簽，僅處理個人文字私訊。收到簽章有效的事件先確認接收，再背景回覆，程序中斷時不保證送達。已連結使用者的提問、摘要、測驗與心智圖會使用 Gemini，僅搜尋內建公開教材，不會讀取個人影片。正式站上線前仍須實測外部供應商回呼、免費額度及手機跳轉。
+登入只請求 openid，透過 PKCE、state、nonce 與 LINE token 驗證。登入會離開本頁並重設分頁練習。伺服器僅在記憶體暫存連結與事件去重狀態，最長一小時，程序重啟須重新連結。Webhook 使用原始內容驗簽，僅處理個人文字私訊。收到簽章有效的事件先確認接收，再背景回覆，程序中斷時不保證送達。已連結使用者的提問、摘要、測驗與心智圖會使用 Gemini，可選擇內建或已發布的課程，不會讀取私人匯入教材。正式站上線前仍須實測外部供應商回呼、免費額度及手機跳轉。
 
-## v1.6 驗收
+## v1.6 既有功能回歸驗收
 
 沿用原來的環境變數，不新增資料表或啟用付費功能。選「學生 → 智慧問答 → 智慧測驗」，先提交一次，再按「心智圖」兩次，第二次應顯示分頁快取。確認錯題回看、時間筆記與 PDF。另測試教師以字幕製作短片。詳見 [v1.6 學習工具](../README.md#v16-學習工具)。
 

@@ -29,7 +29,7 @@ export function createApp(options = {}) {
   app.get("/api/health", (_, res) =>
     res
       .set("Cache-Control", "no-store")
-      .json({ ok: true, version: "1.6.1", mode: "tour" }),
+      .json({ ok: true, version: "1.7.0", mode: "tour" }),
   );
   // 僅首次使用選配路由時載入，並行請求共用一份限流和登入狀態。
   let services;

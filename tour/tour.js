@@ -1,3 +1,4 @@
+import { catalogRead, catalogView, publishing } from "./catalog.js";
 import { AnalysisCache, stateFor, studyPanel, exercise } from "./study.js";
 const analysisCache = new AnalysisCache();
 function releaseClip(){
@@ -96,7 +97,7 @@ function library() {
   return `<section id="library"><div class="heading"><h2>操作教學影片</h2><span>6 部影片 · 繁體中文字幕 · 示範本機模式</span></div><div class="grid">${guides.map(([id, title, role, glyph, desc], i) => `<button class="movie c${i}" data-do="watch:${i}"><span class="poster">${icon(glyph)}<em>0${i}　/　${role}</em><b>${icon("play")}</b></span><strong>${title}</strong><small>${desc}</small></button>`).join("")}</div></section>`;
 }
 function home() {
-  main.innerHTML = `<section class="hero"><div><span class="pill">${icon("sparkles")} 互動體驗 · 免登入</span><h1>從好問題開始，<br><span>看懂每一堂課。</span></h1><p>透過影片、逐字稿與智慧問答，回到真正想理解的那一刻。</p><a class="primary" href="#student">${icon("play")} 開始學習</a><a href="#guides">觀看教學 ${icon("arrow-down")}</a></div><img src="art.svg" alt=""></section>
+  main.innerHTML = `<section class="hero"><div><span class="pill">${icon("sparkles")} 互動體驗 · 免登入</span><h1>從好問題開始，<br><span>看懂每一堂課。</span></h1><p>透過影片、逐字稿與智慧問答，回到真正想理解的那一刻。</p><a class="primary" href="#student">${icon("play")} 開始學習</a><a href="#guides">觀看教學 ${icon("arrow-down")}</a><a href="#catalog">公開課程 ${icon("globe")}</a></div><img src="art.svg" alt=""></section>
 <div class="heading"><h2>選擇體驗身分</h2><span>角色操作只在這個分頁生效</span></div><div class="grid">${roles.map(([id, glyph, name, desc], i) => `<a class="role box c${i}" href="#${id}"><i>${icon(glyph)}</i><div><strong>${name}</strong><small>${desc}</small></div>${icon("chevron-right")}</a>`).join("")}</div>${library()}`;
 }
 function shell(index, body) {
@@ -178,20 +179,25 @@ async function generate(task) {
       data.extra = [{title:l.title, cues:group}];
     }
   }
+  const payload=l.courseId?{task,question,duration:data.duration,part:Number($("#scope")?.value)||0,direct:!!data.youtube,consent:true}:data;
   const buttons = box.querySelectorAll("button,input,select");
   if (script) {releaseClip(); $("#draft").replaceChildren();}
   box.ariaBusy = "true";
   buttons.forEach((b) => (b.disabled = true));
   output.textContent = data.youtube ? "Gemini 正在分析本片影音，可能需要 1 分鐘以上…" : "Gemini 正在閱讀本片字幕…";
   try {
-    const cacheKey=JSON.stringify([current,l.youtube||l.url,data]);
+    const cacheKey=JSON.stringify([current,l.courseId,l.youtube||l.url,data]);
     const cached=analysisCache.get(cacheKey);
+    if(cached&&l.courseId){
+      await catalogRead("/"+l.courseId+"?check=1");
+      if(!box.isConnected||current!==active)return;
+    }
     let result=cached;
     if(!cached){
-    const response = await fetch("/api/tour/ai", {
+    const response = await fetch(l.courseId?"/api/tour/catalog/"+l.courseId+"/ai":"/api/tour/ai", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-FocusFlow": "tour" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(data.youtube ? 90000 : 30000),
     });
     result = await response.json();
@@ -221,6 +227,7 @@ async function generate(task) {
       exercise(output,task,result.items,result.sources,{esc,stamp,jump,grade:study.grade});
     }
   } catch {
+    if(l.courseId){output.textContent="無法確認公開課程狀態或分析結果，請重新查看公開課程清單。";return;}
     output.textContent = data.youtube ? "影音分析連線中斷或逾時。請重試，或匯入授權字幕後進行分析。" : "連線中斷或逾時，請稍後再試。可使用本片字幕搜尋。";
   } finally {
     box.ariaBusy = "false";
@@ -231,7 +238,7 @@ function realLine() {
   if (!services.login) return "";
   return `<section class="box phone realLine"><h3>LINE 登入 · 選用</h3>${
     services.linked
-      ? `<p role="status">✓ LINE 已登入成功，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>可私訊「選片 1」、「摘要」、「心智圖」、「測驗」、「答案 1」或「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}`
+      ? `<p role="status">✓ LINE 已登入成功，最長保留一小時。</p>${services.messaging && services.gemini ? "<p>可私訊「課程」查詢最新清單，輸入「選片 編號」、「定位 關鍵字」、「摘要」、「心智圖」、「測驗」、「答案 1」或「提問 主鍵是什麼？」。問題會送至 Gemini，僅使用公開課程，請勿提供個資。</p>" : "<p>官方帳號問答尚未設定完成。</p>"}${action("logout", "解除展示連結", "x")}<details id="myIdentity"><summary>申請課程管理權限</summary><small>只有站方可以授權。請私下交給站方核對，勿公開此識別碼。</small><code></code></details>`
       : '<p>僅連結公開課程，不授予管理權限。離開此頁後，分頁內的練習會重設。</p><a class="primary" href="/tour/line/start">使用 LINE 登入</a>'
   }</section>`;
 }
@@ -241,7 +248,7 @@ function youtube() {
     `<div class="heading"><h2>YouTube 教材</h2><a href="#teacher">回到課程</a></div>
   <div class="layout"><section class="box">
   <h3>${icon("video")} 匯入影片連結</h3>
-  <small>使用官方嵌入播放器。影片和字幕只加入目前分頁，重新整理後即清除。</small>
+  <small>使用官方嵌入播放器。預設只加入目前分頁。匯入後可回到教師頁，由已授權管理者另行發布。</small>
   <form id="ytForm">
   <label>影片網址<input type="url" name="address" required maxlength="2048" placeholder="https://youtu.be/…" autocomplete="off"></label>
   <label>影片名稱（自動辨識，亦可自訂）<input name="title" maxlength="200" placeholder="留空則自動取得 YouTube 標題"></label>
@@ -293,7 +300,7 @@ function youtube() {
       const id = youtubeId(f.address.value);
       if (!id)
         throw Error("請使用有效的 YouTube 影片網址，例如分享連結或 Shorts。");
-      const previous = lessons.find((l) => l.youtube === id);
+      const previous = lessons.find((l) => !l.courseId && l.youtube === id);
       const raw = f.transcript.value.trim();
       let cues = raw ? readCues(raw) : previous?.cues || [];
       submit.disabled = true;
@@ -350,8 +357,8 @@ function student() {
   l.pos=stateFor(l,active).pos||0;
   shell(
     0,
-    `<div class="heading"><h2>${l.youtube ? "YouTube 學習工作區" : "資料庫管理"}</h2><a href="#line">${icon("send")} LINE 助教</a></div><div class="layout"><section class="box">
- <div class="tabs">${lessons.map((v, i) => `<button class="${i === active ? "current" : ""}" data-do="pick:${i}">${i + 1}. ${esc(v.title)}</button>`).join("")}</div>
+    `<div class="tabs"><a class="primary" href="#catalog">${icon("globe")} 公開課程</a>${l.youtube&&!l.courseId?'<a href="#teacher">私人教材 · 前往教師頁發布</a>':""}</div><div class="heading"><h2>${l.youtube ? "YouTube 學習工作區" : "資料庫管理"}</h2><a href="#line">${icon("send")} LINE 助教</a></div><div class="layout"><section class="box">
+ <div class="tabs">${lessons.map((v, i) => `<button class="${i === active ? "current" : ""}" data-do="pick:${i}">${v.courseId?"公開 "+v.courseId:(i<2?i+1:"私人")}. ${esc(v.title)}</button>`).join("")}</div>
  ${player(l)}<h3>${esc(l.title)}</h3><small>${esc(l.desc)}</small><div class="source-status">${esc(sourceStatus(l))} ${l.youtube ? '<a href="#youtube">補上／更新字幕</a>' : ""}</div>
  <div class="between"><span id="progress"></span>${action("resume", "接續觀看", "history")}</div><section id="study"></section></section>
  <aside class="box"><div class="tabs">${action("captions", "逐字稿", "captions")}${action("ask", "智慧問答", "sparkles")}</div>
@@ -466,7 +473,7 @@ function answer(q, courseOnly = false) {
 function teacher() {
   shell(
     1,
-    `<div class="heading"><h2>資料庫管理</h2><a href="#short">${icon("sparkles")} AI 教學短片</a></div><div class="layout"><section class="box"><h3>${icon("video")} 上傳教學影片</h3><div class="tabs"><a class="primary" href="#youtube">${icon("plus")} 匯入 YouTube</a></div>
+    `<div class="heading"><h2>資料庫管理</h2><a href="#short">${icon("sparkles")} AI 教學短片</a></div><div class="layout"><section class="box"><h3>${icon("video")} 上傳教學影片</h3><div class="tabs"><a class="primary" href="#youtube">${icon("plus")} 匯入 YouTube</a><a href="#catalog">公開課程清單</a></div><div id="publishing"></div>
  <small>影片檔只在本機預覽。自訂字幕預設留在分頁，使用雲端助教時可選擇傳送。請使用有授權的教材。</small>
  <form id="upload"><label>影片名稱<input name="title" required maxlength="50" placeholder="例如：資料表設計"></label><label>選擇影片 · MP4 或 WebM，最多 512 MiB<input type="file" name="file" required accept="video/mp4,video/webm"></label>
  <video id="preview" controls playsinline hidden></video>
@@ -474,6 +481,7 @@ function teacher() {
  <button class="primary">${icon("plus")} 加入展示課程</button><p id="error" role="alert"></p></form></section>
  <aside class="box"><h3>課程影片 · ${lessons.length} 部</h3>${lessons.map((v, i) => `<article>${esc(v.title)}<small>${v.cues.length} 段字幕</small>${action("pick:" + i, "學生視角", "eye")}</article>`).join("")}</aside></div>`,
   );
+  publishing($("#publishing"),lessons,esc,toast);
   const form = $("#upload"),
     preview = $("#preview"),
     err = $("#error");
@@ -579,6 +587,12 @@ function line(error = "") {
     0,
     `<div class="heading"><h2>LINE 智慧助教</h2><a href="#student">回到課程</a></div>${notice}${realLine()}<section class="box phone"><h3>${icon("bot")} FocusFlow 助教</h3><small>操作模擬 · 不連線至 LINE 或 Gemini，不需真實帳號。</small><div id="chat">${lines.join("")}</div><div class="tabs">${!linked ? action("link", "模擬綁定", "check") : !selected ? action("select", "選課 IM301", "book-open") : action("askline", "主鍵是什麼？", "send") + action("reset", "重新體驗", "history")}</div>${selected ? '<form id="message"><input placeholder="輸入課內問題" aria-label="私訊" maxlength="120" required><button>送出</button></form>' : ""}</section>`,
   );
+  if($("#myIdentity"))$("#myIdentity").ontoggle=async e=>{
+    const code=e.target.querySelector("code");
+    if(!e.target.open){code.textContent="";return;}
+    try{code.textContent=(await catalogRead("/identity")).identity;}
+    catch{code.textContent="請重新登入。";}
+  };
   if (selected)
     $("#message").onsubmit = (e) => {
       e.preventDefault();
@@ -595,12 +609,51 @@ function watch(i) {
 }
 $("#close").onclick = () => dialog.close();
 dialog.onclose = () => $("#watch").replaceChildren();
+// 重新取得公開清單時清除分頁舊教材，私人匯入和本機筆記保持不變。
+function libraryPage(){
+  const current=lessons[active];
+  lessons=lessons.filter(l=>!l.courseId);
+  active=Math.max(0,lessons.indexOf(current));
+  shell(0,'<div class="heading"><h2>公開課程</h2><a href="#student">返回學習</a></div><section id="catalog" class="box"></section>');
+  catalogView($("#catalog"),esc,toast);
+}
+async function openCourse(id,t){
+  if(id<=2){
+    active=id-1;
+  }else{
+    shell(0,'<p role="status" id="loadingCourse">正在同步教材…</p>');
+    const loading=$("#loadingCourse");
+    try{
+      const row=await catalogRead("/"+id);
+      if(!loading.isConnected)return;
+      const entry={...row,courseId:id,desc:"公開課程 · LINE 選片 "+id};
+      const index=lessons.findIndex(l=>l.courseId===id);
+      if(index<0)active=lessons.push(entry)-1;
+      else {lessons[index]=entry;active=index;}
+    }catch(error){
+      if(loading.isConnected){
+        active=0;
+        lessons=lessons.filter(l=>l.courseId!==id);
+        loading.innerHTML=esc(error.message)+' <a href="#catalog">查看最新清單</a>';
+      }
+      return;
+    }
+  }
+  student();
+  if(!archived&&t!=null)jump(Number(t));
+}
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden&&location.hash==="#catalog"&&$("#catalog")) libraryPage();
+});
 function render() {
   releaseClip();
   clearPreview();
   if (dialog.open) dialog.close();
   const key = location.hash.slice(1);
-  const page = { student, teacher, admin, short, line, youtube };
+  if(key==="student"&&lessons[active]?.courseId)return openCourse(lessons[active].courseId);
+  const page = { student, teacher, admin, short, line, youtube,catalog:libraryPage };
+  const course=key.match(/^course\/([1-9]\d{0,9})(?:\/(\d{1,6}(?:\.\d{1,3})?))?$/);
+  if(course)return openCourse(+course[1],course[2]);
   const play = key.match(/^play\/([01])\/(0|8|16)$/);
   if (play && !archived) {
     active = Number(play[1]);
@@ -640,7 +693,12 @@ document.addEventListener("click", (e) => {
   if (cmd === "watch") watch(+a);
   if (cmd === "pick" || cmd === "source") {
     clearPreview();
-    if (cmd === "source" && +a === active && location.hash === "#student") { jump(+t); return; }
+    if (cmd === "source" && +a === active && $("#lesson")) { jump(+t); return; }
+    if(lessons[+a]?.courseId){
+      const hash="#course/"+lessons[+a].courseId+(cmd==="source"?"/"+t:"");
+      if(hash===location.hash)render();else location.hash=hash;
+      return;
+    }
     active = +a;
     if (location.hash !== "#student") {
       history.pushState(null, "", "#student");

@@ -50,7 +50,7 @@ test(
       if (method === "GET")
         assert.deepEqual(await r.json(), {
           ok: true,
-          version: "1.6.1",
+          version: "1.7.0",
           mode: "tour",
         });
     }

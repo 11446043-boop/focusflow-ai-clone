@@ -18,7 +18,7 @@ FROM node:24-bookworm-slim AS showcase
 WORKDIR /srv
 COPY --chmod=0644 package.json package-lock.json ./
 RUN --mount=type=secret,id=build_ca if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --fetch-retries=2 --fetch-timeout=30000 && npm cache clean --force
-COPY --chown=node:node online.js tour-app.js tour-ai.js tour-line.js tour-video.js showcase-db.js ./
+COPY --chown=node:node online.js tour-app.js tour-ai.js tour-line.js tour-video.js tour-catalog.js showcase-db.js ./
 COPY --chown=node:node scripts/lessons.js ./scripts/
 COPY --chown=node:node scripts/media ./scripts/media
 COPY --chown=node:node public/mark.svg public/icons.svg public/app.webmanifest public/icon*.png public/offline.html public/sw.js public/lucide-LICENSE.txt ./public/
